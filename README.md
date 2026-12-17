@@ -1,50 +1,57 @@
 # GoldSplit
 
-Gold per hour and speedrun splits for dungeon farming in World of Warcraft: Forever.
+![Status: release](https://img.shields.io/badge/STATUS-RELEASE-3fb950?style=for-the-badge&labelColor=3a3a3a) ![AI: used](https://img.shields.io/badge/AI-USED-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
 
-GoldSplit times your dungeon runs, values what you loot, and tells you what each farm really
-pays per hour on your own numbers. It also turns every run into a speedrun, with a splits
-window in the style of a speedrun timer.
+GoldSplit is for players who farm dungeons for gold and want to know what it really pays:
 
-It only reads and records. It never buys, sells, moves, casts or clicks anything for you.
+*   Gold per hour for every run, with loot valued at market price
+*   A speedrun timer with boss splits, personal bests and gold splits
+*   Your farms ranked by what they actually earned you, after repairs
+*   Routes found on their own from the bosses you kill, with nothing to set up
+*   A warning at 5 instances an hour, and a ping when a slot frees up
+*   Read and record only: it never buys, sells, casts or clicks for you
 
-GoldSplit is new. It has been used in the live game by one player so far, so please report
-what you find.
+## Speedrun your farm
 
-## What it does
+Kill a boss and GoldSplit starts a route. From then on every run is timed against your personal best, boss by boss, to a tenth of a second. Beat a segment and it turns gold. Beat the run and you get a chime and a NEW PB.
 
-**Farm tracking**
-- Times every dungeon run from zone-in to zone-out, and asks before it tracks a new dungeon.
-- Values loot at market price (TradeSkillMaster or Auctionator) and never below vendor price.
-- Shows gold, loot value, gold per hour, priciest drop and downtime in a small window.
-- A loot list that docks to the left, right or bottom of the window.
-- An open-world stopwatch for farms outside dungeons.
-- A Farms tab that ranks every place you have farmed by net gold per hour, after repairs.
-- Drop rates per farm, split into corpses looted and skins.
+Compare against your best run or your best segments, choose which bosses count, and optionally time the run out and the reset too, so the whole farm loop is on the clock.
 
-**Speedrun splits**
-- Routes are found on their own from the bosses you kill. No boss lists to set up.
-- A separate splits window with a big timer, deltas to a tenth of a second, gold splits,
-  Previous Segment, Best Possible Time, Sum of Best and Personal Best.
-- Compare against your personal best or your best segments.
-- Choose which bosses count in the run.
-- Optional: count run-out and reset time as an extra split, so the whole farm loop is timed.
-  The timer follows you onto the character you reset with.
-- A Preview button, so you can place the window in town.
-- Right-click the splits window for a quick menu.
+## Know what a farm pays
 
-**Small helpers**
-- Instances entered this hour, with a warning at 5 and a ping when a slot frees up.
-- A gold goal with a time estimate at your current rate.
-- A raid checklist you build yourself, counted across your characters' bags and banks.
-- Reminders when an item you track comes off cooldown.
+The Farms tab lists every place you have farmed, best first: net gold per hour, time spent, runs, deaths and repair bills. Click a farm for its drop rates. No more guessing whether that dungeon is worth it.
 
 ## Getting started
 
-1. Install it and log in. The main window appears.
-2. Walk into a dungeon. GoldSplit asks whether to track the run.
-3. Kill a boss. The splits window starts a route.
-4. `/gsplit setup`, or the gear button, opens the setup window with every setting.
+Walk into a dungeon and GoldSplit asks whether to track the run. That is all it needs. `/gsplit setup`, or the gear button, opens the setup window with every setting and command.
+
+## Prices
+
+Loot is valued with TradeSkillMaster or Auctionator, whichever you have, and never below vendor price. With neither installed it falls back to vendor prices and gold per hour will read low.
+
+## Did you know?
+
+Right-click the splits window for a quick menu. Left-click the addon button near the minimap to hide or show every GoldSplit window at once. The Preview button in setup lets you place the splits window while standing in town.
+
+## Made with AI
+
+GoldSplit was built with AI. The code was written by Claude, an AI model made by Anthropic, working to my direction. I decided what it should do, played with every version in the game and reported what broke. I tested and debugged it in game, but the base code was generated with AI. If that matters to you either way, now you know. Don't wanna use it? That's alright. I do :)
+
+## No donations
+
+GoldSplit is free and does not take donations. If it helps you, tell a guildmate.
+
+## Found a bug?
+
+Open an issue on this repository, or leave a comment on the [CurseForge page](https://www.curseforge.com/wow/addons/goldsplit). Say what you were doing and what `/gsplit` prints. It shows the last error.
+
+## Good to know
+
+*   Made for World of Warcraft: Forever.
+*   GoldSplit is new. It has been used in the live game by one player so far, so please report what you find.
+*   English text only. Detection of loot, resets and skinning is built to work on other client languages but has not been tested there.
+*   Kills are not counted inside dungeons, because the game does not let addons read the combat log there. Corpses looted are shown instead.
+*   Everything is saved in the game's own saved-variables file on your computer. Nothing leaves your machine.
 
 ## Commands
 
@@ -67,12 +74,6 @@ what you find.
 | `/gsplit goal <gold> <name>` | Set a gold goal |
 | `/gsplit track <item>`, `untrack <item>` | Cooldown reminders |
 
-## Requirements
-
-- World of Warcraft: Forever (interface 16001).
-- Optional, for market prices: TradeSkillMaster or Auctionator. Without either, loot is
-  valued at vendor price and gold per hour will read low.
-
 ## What it saves
 
 Everything is stored in the game's own saved-variables file on your computer. Nothing leaves
@@ -85,31 +86,10 @@ There is an optional setting, off by default, that also records gear, stats, pro
 recipes, trainer lists and a detailed event log for use by outside tools. You can delete what
 it recorded from the setup window at any time.
 
-## Known limits
+## Tests
 
-- English text only. Loot, reset and skinning detection are built to work on other client
-  languages, but have not been tested there yet.
-- Kills are not counted inside dungeons, because the game does not let addons read the combat
-  log there. Corpses looted are shown instead.
-- Only your own loot and your own share of coin are counted in a group.
-- A reset is noticed when a character on your account sees the game's "has been reset"
-  message with GoldSplit loaded.
-- The instance counter assumes the limit of 5 an hour.
+The `tests` folder holds a mock WoW client and the test suites. See `tests/README.md`.
 
-## Made with AI
+## Licence
 
-GoldSplit was built with AI. The code was written by Claude, an AI model made by Anthropic,
-working to the author's direction. The author decided what it should do, played with every
-version in the game and reported what broke.
-
-## No donations
-
-GoldSplit is free and does not take donations.
-
-## Credits and licence
-
-GoldSplit is released under the MIT licence. See LICENSE.txt. It ships no code or images
-from any other addon.
-
-Thanks to MoneyLooter by Will0w7, whose compact farm window inspired the layout of the main
-window.
+MIT. GoldSplit ships no code or images from any other addon. Thanks to MoneyLooter by Will0w7, whose compact farm window inspired the layout of the main window.
