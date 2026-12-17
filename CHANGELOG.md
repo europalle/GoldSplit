@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.5
+- The first button follows what you are doing: Start and Pause for the open-world
+  stopwatch, Stop inside a tracked dungeon run (click twice), Start to track a run that was
+  not being tracked.
+- Reset now resets your instances with one click, like the game's own option. It only
+  happens when you click it. `/gsplit reset` does the same. Right click on Reset clears the
+  session counters, which is what the button used to do.
+
 ## 1.1.4
 - Out of beta: first full release. No change to how the addon works.
 

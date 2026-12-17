@@ -7,7 +7,7 @@ GoldSplit is for players who farm dungeons for gold and want to know what it rea
 *   Your farms ranked by what they actually earned you, after repairs
 *   Routes found on their own from the bosses you kill, with nothing to set up
 *   A warning at 5 instances an hour, and a ping when a slot frees up
-*   Read and record only: it never buys, sells, casts or clicks for you
+*   Never plays for you: it reads and records, and the one thing it does is reset your instances when you click Reset
 
 ## Speedrun your farm
 

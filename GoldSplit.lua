@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.4"
+local VERSION = "1.1.5"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -745,6 +745,24 @@ local function skipRun()
   me.session = sessionBeforeRun
   logEvent("skip", r.inst)
   say("Not tracking this " .. (r.inst or "dungeon") .. " run.")
+end
+
+-- The opposite: start tracking a run that was not being tracked.
+local function resumeRun()
+  local r = openRun()
+  if not r or not r.skip then return end
+  r.skip = nil
+  local s = me.session
+  if s and s.inst == r.inst then
+    s.runs = (s.runs or 0) + 1
+    s.lastLeave = nil
+  else
+    s = startSession(r.inst, r.t0)
+    s.runs = 1
+  end
+  r.n = s.runs
+  logEvent("unskip", r.inst)
+  say("Tracking this " .. (r.inst or "dungeon") .. " run.")
 end
 
 local routeFromRun, completeCycle   -- defined with the splits code further down
@@ -1753,20 +1771,44 @@ local function buildWindow()
     ui.rows[i] = { label = label, value = value }
   end
 
-  ui.worldButton = flatButton(fr, "Start", 50, function() worldToggle() end)
-  ui.worldButton:SetPoint("BOTTOMLEFT", fr, "BOTTOMLEFT", 5, 5)
-  local reset = flatButton(fr, "Reset", 50, function()
-    if inInstance then
-      local r = currentRun()
-      if r then startSession(r.inst, r.t0).runs = 1; r.n = 1 end
+  -- The first button follows what is going on. In a dungeon it stops or starts tracking
+  -- the run (stopping takes a second click). Anywhere else it is the open-world stopwatch.
+  ui.worldButton = flatButton(fr, "Start", 50, function()
+    local open = openRun()
+    if inInstance and open then
+      if open.skip then
+        resumeRun()
+      elseif ui.stopArmed and now() <= ui.stopArmed then
+        ui.stopArmed = nil
+        if ui.HidePrompt then ui.HidePrompt() end
+        skipRun()
+      else
+        ui.stopArmed = now() + 4
+      end
     else
-      worldReset()
-      me.session = nil
+      worldToggle()
+    end
+  end)
+  ui.worldButton:SetPoint("BOTTOMLEFT", fr, "BOTTOMLEFT", 5, 5)
+  -- Reset: left click resets your instances, the same as the game's own "Reset all
+  -- instances". It only ever happens on that click. Right click clears the counters.
+  local reset = flatButton(fr, "Reset", 50, function(mouse)
+    if mouse == "RightButton" then
+      if inInstance then
+        local r = currentRun()
+        if r then startSession(r.inst, r.t0).runs = 1; r.n = 1 end
+      else
+        worldReset()
+        me.session = nil
+      end
+      say("Session counters cleared. Farm totals and best times are kept.")
+    else
+      ui.ResetInstances()
     end
   end)
   reset:SetPoint("LEFT", ui.worldButton, "RIGHT", 4, 0)
-  tip(ui.worldButton, "Open-world stopwatch", "Start or pause timing a farm outside dungeons. Loot and coin count while it runs. Dungeon runs are timed on their own.")
-  tip(reset, "Reset", "In a dungeon: start this farm session's counters again. Outside: clear the open-world stopwatch. Farm totals and best times are kept.")
+  tip(ui.worldButton, "Start, Pause, Stop", "In a dungeon: Stop ends tracking of this run (click twice), Start tracks a run that was not tracked. Outside: starts and pauses the open-world stopwatch.")
+  tip(reset, "Reset instances", "Left click: reset all your instances, like the game's own option. You must be outside the dungeon and lead your group. Right click: clear this session's counters.")
 
   -- loot list
   local lf = CreateFrame("Frame", "GoldSplitLootFrame", fr)
@@ -1933,7 +1975,16 @@ function ui.Refresh()
     if key and show[key] == false then return end
     if #out < MAX_ROWS then out[#out + 1] = { label, value } end
   end
-  ui.worldButton.Label:SetText((w and w.running) and "Pause" or "Start")
+  do
+    local open = openRun()
+    local label = (w and w.running) and "Pause" or "Start"
+    if inInstance and open then
+      if open.skip then label = "Start"
+      elseif ui.stopArmed and t <= ui.stopArmed then label = "|cffff5555Sure?|r"
+      else label = "Stop" end
+    end
+    ui.worldButton.Label:SetText(label)
+  end
   local lootItems
   local between = (not inInstance) and s and s.lastLeave and (t - s.lastLeave) <= sessionGap()
 
@@ -2024,6 +2075,18 @@ function ui.Refresh()
     ui.Apply()
   end
   if ui.loot:IsShown() then fillLoot(lootItems) end
+end
+
+-- Resets the player's instances. Only ever called from a click on the Reset button or
+-- from /gsplit reset: GoldSplit never does it on its own.
+function ui.ResetInstances()
+  if inInstance then
+    say("You are inside a dungeon. Leave it first, or press Reset on the character that leads your group.")
+  elseif type(ResetInstances) ~= "function" then
+    say("This client does not let addons reset instances. Use the game's own option on your portrait.")
+  else
+    ResetInstances()
+  end
 end
 
 -- Hides or shows every GoldSplit window at once. Each window's own Show setting is left
@@ -3245,11 +3308,12 @@ end
 -- Tab 5: Help. The slash commands in one place.
 ---------------------------------------------------------------------------
 local function tabHelp(pg)
-  local c = optCard(pg, "Commands", X1, 0, FULL, 388)
+  local c = optCard(pg, "Commands", X1, 0, FULL, 410)
   local cmds = {
     { "/gsplit", "status and the last error, if there was one" },
     { "/gsplit setup", "open this window (also the gear button)" },
     { "/gsplit toggle", "hide or show every window at once (also the addon button)" },
+    { "/gsplit reset", "reset your instances (also the Reset button)" },
     { "/gsplit show, hide", "the main window" },
     { "/gsplit lock, lock splits", "lock the main window or the splits window" },
     { "/gsplit splits", "show or hide the splits window" },
@@ -3272,7 +3336,7 @@ local function tabHelp(pg)
     d:SetPoint("TOPLEFT", c, "TOPLEFT", 230, -10 - i * 22)
     d:SetText(e[2])
   end
-  optNote(pg, "Right-click the splits window for a quick menu. GoldSplit only reads and records: it never buys, sells, moves or clicks anything for you. Data is saved on /reload or logout.", X1, -398, FULL)
+  optNote(pg, "Right-click the splits window for a quick menu. GoldSplit never buys, sells, moves or casts anything, and it only resets your instances when you click Reset. Data is saved on /reload or logout.", X1, -418, FULL)
 end
 
 -- The page itself is one frame. It is shown inside GoldSplit's own setup window, and
@@ -4058,6 +4122,8 @@ SlashCmdList["GOLDSPLIT"] = function(input)
     say("Splits now compare against " .. (opt.compare == "best" and "your best segments." or "your personal best run."))
     if ui.RefreshSplits then ui.RefreshSplits() end
     if ui.SyncOptions then ui.SyncOptions() end
+  elseif cmd == "reset" then
+    ui.ResetInstances()
   elseif cmd == "toggle" or cmd == "all" then
     ui.ToggleAll()
   elseif cmd == "show" then

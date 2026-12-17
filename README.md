@@ -9,7 +9,7 @@ GoldSplit is for players who farm dungeons for gold and want to know what it rea
 *   Your farms ranked by what they actually earned you, after repairs
 *   Routes found on their own from the bosses you kill, with nothing to set up
 *   A warning at 5 instances an hour, and a ping when a slot frees up
-*   Read and record only: it never buys, sells, casts or clicks for you
+*   Never plays for you: it reads and records, and the one thing it does is reset your instances when you click Reset
 
 ## Speedrun your farm
 
@@ -59,6 +59,7 @@ Open an issue on this repository, or leave a comment on the [CurseForge page](ht
 |---|---|
 | `/gsplit` | Status, and the last error if there was one |
 | `/gsplit setup` | The setup window |
+| `/gsplit reset` | Reset your instances (also the Reset button) |
 | `/gsplit toggle` | Hide or show every window at once (also a left click on the addon button) |
 | `/gsplit show`, `hide` | The main window |
 | `/gsplit lock`, `lock splits` | Lock the main window or the splits window |
