@@ -1,0 +1,60 @@
+# Changelog
+
+## 1.1.3 (beta)
+- GoldSplit now draws all of its own buttons. The three button textures that came from
+  MoneyLooter are gone, and with them the media folder and MoneyLooter's licence file.
+- The close button is a plain X that lights up red. The session details button is a plus
+  that turns into a minus.
+- A thin gold line under every title bar, in the colour of the logo.
+
+## 1.1.2 (beta)
+- One switch hides or shows every window at once: left click the addon button, type
+  `/gsplit toggle`, or use the button at the top of the setup window. Each window keeps its
+  own Show setting, so showing again brings back exactly the windows that were on.
+- The addon button now has a tooltip. Right click still opens setup.
+
+## 1.1.1 (beta)
+- The instance counter only counts new instances. Walking back into a dungeon that was not
+  reset is the same instance and no longer counts, so "6 of 5" cannot happen.
+- The warning at 5 instances is said once, when the limit is reached, not on every entry.
+  The ping for a free slot only comes while you are outside a dungeon.
+- Walking in and straight out again is no longer a run: no chat line, no run number, and it
+  does not count as an attempt or a farm run.
+- The run-out and reset split closes when a fresh instance starts, not on walking back in.
+- If a reset was not seen by this account, a boss that is alive again marks the instance as
+  new.
+
+## 1.1.0 (beta)
+First version prepared for other players.
+- Market prices fall back to Auctionator when TradeSkillMaster is not installed, with a
+  one-time hint when neither is.
+- Recording of gear, stats, professions, recipes, trainer lists and the detailed event log
+  is now a setting, off by default, with a button to delete what was recorded.
+- The raid checklist starts empty. `/gsplit raid clear` empties it.
+- No item cooldown is tracked by default. `/gsplit track` and `/gsplit untrack` take an
+  item link or an ID.
+- Gold goal and checklist counts only include characters on the same realm.
+- Skinning is recognised on any client language.
+- A Data card in the setup window shows where prices come from.
+- A welcome line on first install.
+
+## 1.0.1
+- Only the game's "has been reset" message counts as a reset. The reset command with nothing
+  to reset no longer counts.
+- The reset line in chat now shows the same instance count as the window.
+
+## 1.0.0
+- Splits window: times and deltas to a tenth of a second, steady timer, width that fits the
+  boss names, its own scale, right-click menu, Preview, chime and pulsing banner on a new
+  personal best, run gold row.
+- The loop timer follows onto the character used to reset the dungeon.
+- Setup window with five tabs, including Farms, gold goal and raid checklist.
+- Warning at 5 instances an hour, and a ping when a slot frees up.
+- Fixes: the splits window now updates with the main window hidden; one failed step at login
+  no longer stops the windows being built; runs left open are counted; one chat line per
+  boss kill and per run.
+
+## 0.9.0 and earlier
+- Dungeon run tracking, open-world stopwatch, loot list, farms, drop rates, gold goal, raid
+  checklist, boss timers, speedrun routes and splits, run-out and reset timing, separate
+  locks, setup page.

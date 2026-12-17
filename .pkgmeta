@@ -1,0 +1,9 @@
+package-as: GoldSplit
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - assets
+  - tests

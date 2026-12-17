@@ -1,0 +1,56 @@
+![Status: beta](https://img.shields.io/badge/STATUS-BETA-e0a526?style=for-the-badge&labelColor=3a3a3a) ![AI: used](https://img.shields.io/badge/AI-USED-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![Donations: not wanted](https://img.shields.io/badge/DONATIONS-NOT%20WANTED-6e7681?style=for-the-badge&labelColor=3a3a3a) ![Feedback: comments](https://img.shields.io/badge/FEEDBACK-COMMENTS-8fd3f4?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
+
+GoldSplit is for players who farm dungeons for gold and want to know what it really pays:
+
+- Gold per hour for every run, with loot valued at market price
+- A speedrun timer with boss splits, personal bests and gold splits
+- Your farms ranked by what they actually earned you, after repairs
+- Routes found on their own from the bosses you kill, with nothing to set up
+- A warning at 5 instances an hour, and a ping when a slot frees up
+- Read and record only: it never buys, sells, casts or clicks for you
+
+## Speedrun your farm
+
+Kill a boss and GoldSplit starts a route. From then on every run is timed against your personal best, boss by boss, to a tenth of a second. Beat a segment and it turns gold. Beat the run and you get a chime and a NEW PB.
+
+Compare against your best run or your best segments, choose which bosses count, and optionally time the run out and the reset too, so the whole farm loop is on the clock.
+
+## Know what a farm pays
+
+The Farms tab lists every place you have farmed, best first: net gold per hour, time spent, runs, deaths and repair bills. Click a farm for its drop rates. No more guessing whether that dungeon is worth it.
+
+## Getting started
+
+Walk into a dungeon and GoldSplit asks whether to track the run. That is all it needs. `/gsplit setup`, or the gear button, opens the setup window with every setting and command.
+
+## Prices
+
+Loot is valued with TradeSkillMaster or Auctionator, whichever you have, and never below vendor price. With neither installed it falls back to vendor prices and gold per hour will read low.
+
+## Did you know?
+
+Right-click the splits window for a quick menu. Left-click the addon button near the minimap to hide or show every GoldSplit window at once. The Preview button in setup lets you place the splits window while standing in town.
+
+## Made with AI
+
+GoldSplit was built with AI. The code was written by Claude, an AI model made by Anthropic, working to my direction. I decided what it should do, played with every version in the game and reported what broke. If that matters to you either way, now you know.
+
+## No donations
+
+GoldSplit is free and does not take donations. If it helps you, tell a guildmate.
+
+## Found a bug?
+
+Leave a comment on this page with what you were doing and what `/gsplit` prints. It shows the last error.
+
+## Good to know
+
+- Made for World of Warcraft: Forever.
+- This is a beta. It has been used in the live game by one player so far.
+- English text only. Detection of loot, resets and skinning is built to work on other client languages but has not been tested there.
+- Kills are not counted inside dungeons, because the game does not let addons read the combat log there. Corpses looted are shown instead.
+- Everything is saved in the game's own saved-variables file on your computer. Nothing leaves your machine.
+
+## Licence
+
+MIT. GoldSplit ships no code or images from any other addon. Thanks to MoneyLooter by Will0w7, whose compact farm window inspired the layout of the main window.

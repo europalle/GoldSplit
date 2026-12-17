@@ -1,0 +1,13 @@
+GoldSplit
+
+Made by Bubbi. Released under the MIT licence: see LICENSE.txt.
+
+The code was written with AI: by Claude, an AI model made by Anthropic, working to
+Bubbi's direction and tested by him in the game.
+
+GoldSplit ships no code, images or other files from any other addon.
+Everything on screen is drawn by the addon itself.
+
+Thanks to MoneyLooter by Will0w7, whose compact farm window was the inspiration
+for the layout of GoldSplit's main window, and to speedrun timers for the idea
+behind the splits window.

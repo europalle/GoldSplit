@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: GoldSplit
+## Notes: Gold per hour and speedrun splits for dungeon farming, an open-world loot timer, your farms ranked by your own numbers, and item cooldown reminders. /gsplit setup opens the setup window.
+## Author: Bubbi
+## Version: 1.1.3
+## SavedVariables: GoldSplitDB
+## OptionalDeps: TradeSkillMaster, Auctionator
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+## AddonCompartmentFunc: GoldSplit_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: GoldSplit_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: GoldSplit_OnAddonCompartmentLeave
+## X-License: MIT
+
+GoldSplit.lua
