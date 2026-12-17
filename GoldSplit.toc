@@ -10,5 +10,6 @@
 ## AddonCompartmentFuncOnEnter: GoldSplit_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: GoldSplit_OnAddonCompartmentLeave
 ## X-License: MIT
+## X-Curse-Project-ID: 1882920
 
 GoldSplit.lua
