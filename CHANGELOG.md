@@ -1,19 +1,22 @@
 # Changelog
 
-## 1.1.3 (beta)
+## 1.1.4
+- Out of beta: first full release. No change to how the addon works.
+
+## 1.1.3
 - GoldSplit now draws all of its own buttons. The three button textures that came from
   MoneyLooter are gone, and with them the media folder and MoneyLooter's licence file.
 - The close button is a plain X that lights up red. The session details button is a plus
   that turns into a minus.
 - A thin gold line under every title bar, in the colour of the logo.
 
-## 1.1.2 (beta)
+## 1.1.2
 - One switch hides or shows every window at once: left click the addon button, type
   `/gsplit toggle`, or use the button at the top of the setup window. Each window keeps its
   own Show setting, so showing again brings back exactly the windows that were on.
 - The addon button now has a tooltip. Right click still opens setup.
 
-## 1.1.1 (beta)
+## 1.1.1
 - The instance counter only counts new instances. Walking back into a dungeon that was not
   reset is the same instance and no longer counts, so "6 of 5" cannot happen.
 - The warning at 5 instances is said once, when the limit is reached, not on every entry.
@@ -24,7 +27,7 @@
 - If a reset was not seen by this account, a boss that is alive again marks the instance as
   new.
 
-## 1.1.0 (beta)
+## 1.1.0
 First version prepared for other players.
 - Market prices fall back to Auctionator when TradeSkillMaster is not installed, with a
   one-time hint when neither is.

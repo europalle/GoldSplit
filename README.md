@@ -8,8 +8,8 @@ window in the style of a speedrun timer.
 
 It only reads and records. It never buys, sells, moves, casts or clicks anything for you.
 
-**Status: beta.** It has been used in the live game by one player so far. Expect rough edges,
-and please report what you find.
+GoldSplit is new. It has been used in the live game by one player so far, so please report
+what you find.
 
 ## What it does
 
