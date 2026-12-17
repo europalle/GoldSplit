@@ -1,13 +1,13 @@
-![AI: used](https://img.shields.io/badge/AI-USED-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![Donations: not wanted](https://img.shields.io/badge/DONATIONS-NOT%20WANTED-6e7681?style=for-the-badge&labelColor=3a3a3a) ![Feedback: comments](https://img.shields.io/badge/FEEDBACK-COMMENTS-8fd3f4?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
+![Status: release](https://img.shields.io/badge/STATUS-RELEASE-3fb950?style=for-the-badge&labelColor=3a3a3a) ![AI: used](https://img.shields.io/badge/AI-USED-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
 
 GoldSplit is for players who farm dungeons for gold and want to know what it really pays:
 
-- Gold per hour for every run, with loot valued at market price
-- A speedrun timer with boss splits, personal bests and gold splits
-- Your farms ranked by what they actually earned you, after repairs
-- Routes found on their own from the bosses you kill, with nothing to set up
-- A warning at 5 instances an hour, and a ping when a slot frees up
-- Read and record only: it never buys, sells, casts or clicks for you
+*   Gold per hour for every run, with loot valued at market price
+*   A speedrun timer with boss splits, personal bests and gold splits
+*   Your farms ranked by what they actually earned you, after repairs
+*   Routes found on their own from the bosses you kill, with nothing to set up
+*   A warning at 5 instances an hour, and a ping when a slot frees up
+*   Read and record only: it never buys, sells, casts or clicks for you
 
 ## Speedrun your farm
 
@@ -33,7 +33,7 @@ Right-click the splits window for a quick menu. Left-click the addon button near
 
 ## Made with AI
 
-GoldSplit was built with AI. The code was written by Claude, an AI model made by Anthropic, working to my direction. I decided what it should do, played with every version in the game and reported what broke. If that matters to you either way, now you know.
+GoldSplit was built with AI. The code was written by Claude, an AI model made by Anthropic, working to my direction. I decided what it should do, played with every version in the game and reported what broke. I tested and debugged it in game, but the base code was generated with AI. If that matters to you either way, now you know. Don't wanna use it? That's alright. I do :)
 
 ## No donations
 
@@ -45,11 +45,11 @@ Leave a comment on this page with what you were doing and what `/gsplit` prints.
 
 ## Good to know
 
-- Made for World of Warcraft: Forever.
-- GoldSplit is new. It has been used in the live game by one player so far, so please report what you find.
-- English text only. Detection of loot, resets and skinning is built to work on other client languages but has not been tested there.
-- Kills are not counted inside dungeons, because the game does not let addons read the combat log there. Corpses looted are shown instead.
-- Everything is saved in the game's own saved-variables file on your computer. Nothing leaves your machine.
+*   Made for World of Warcraft: Forever.
+*   GoldSplit is new. It has been used in the live game by one player so far, so please report what you find.
+*   English text only. Detection of loot, resets and skinning is built to work on other client languages but has not been tested there.
+*   Kills are not counted inside dungeons, because the game does not let addons read the combat log there. Corpses looted are shown instead.
+*   Everything is saved in the game's own saved-variables file on your computer. Nothing leaves your machine.
 
 ## Licence
 
