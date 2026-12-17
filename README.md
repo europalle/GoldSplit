@@ -1,6 +1,6 @@
 # GoldSplit
 
-![Status: release](https://img.shields.io/badge/STATUS-RELEASE-3fb950?style=for-the-badge&labelColor=3a3a3a) ![AI: used](https://img.shields.io/badge/AI-USED-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
+![Status: release](https://img.shields.io/badge/STATUS-RELEASE-3fb950?style=for-the-badge&labelColor=3a3a3a) ![Built with AI](https://img.shields.io/badge/BUILT%20WITH-AI-2f81f7?style=for-the-badge&labelColor=3a3a3a) ![License: MIT](https://img.shields.io/badge/LICENSE-MIT-3fb950?style=for-the-badge&labelColor=3a3a3a)
 
 GoldSplit is for players who farm dungeons for gold and want to know what it really pays:
 
