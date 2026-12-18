@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.6"
+local VERSION = "1.1.7"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -4235,10 +4235,14 @@ end
 -- it is what minimap addons that gather buttons into one panel look for.
 -- Drag it around the minimap edge. Setup or /gsplit minimap turns it off.
 ---------------------------------------------------------------------------
+-- It is made as soon as GoldSplit's saved settings are loaded, before login: minimap
+-- addons gather the buttons once at login, and one made later is left on the map.
 function ui.ApplyMinimapButton()
-  if not me or not Minimap or not CreateFrame then return end
+  if not Minimap or not CreateFrame then return end
+  GoldSplitDB = GoldSplitDB or {}
+  local saved = GoldSplitDB
   local b = ui.mini
-  if opt.minimapButton == false then
+  if saved.opt and saved.opt.minimapButton == false then
     if b then b:Hide() end
     return
   end
@@ -4251,6 +4255,7 @@ function ui.ApplyMinimapButton()
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:RegisterForDrag("LeftButton")
   local icon = b:CreateTexture(nil, "BACKGROUND")
+  b.icon = icon   -- the field name minimap addons look for
   icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
   icon:SetSize(20, 20)
   icon:SetPoint("CENTER", 0, 0)
@@ -4261,7 +4266,7 @@ function ui.ApplyMinimapButton()
   b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
   local function place()
-    local a = math.rad(tonumber(db.minimapAngle) or 215)
+    local a = math.rad(tonumber(saved.minimapAngle) or 215)
     local r = ((Minimap.GetWidth and Minimap:GetWidth()) or 140) / 2 + 5
     b:ClearAllPoints()
     b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
@@ -4271,7 +4276,7 @@ function ui.ApplyMinimapButton()
       local mx, my = Minimap:GetCenter()
       local cx, cy = GetCursorPosition()
       local sc = Minimap:GetEffectiveScale()
-      db.minimapAngle = math.deg(math.atan2(cy / sc - my, cx / sc - mx))
+      saved.minimapAngle = math.deg(math.atan2(cy / sc - my, cx / sc - mx))
     end)
     if ok then place() end
   end
@@ -4281,4 +4286,14 @@ function ui.ApplyMinimapButton()
   b:SetScript("OnEnter", function(self) GoldSplit_OnAddonCompartmentEnter(nil, self) end)
   b:SetScript("OnLeave", GoldSplit_OnAddonCompartmentLeave)
   place()
+end
+
+do
+  local boot = CreateFrame("Frame")
+  boot:RegisterEvent("ADDON_LOADED")
+  boot:SetScript("OnEvent", function(self, _, name)
+    if name ~= ADDON then return end
+    self:UnregisterEvent("ADDON_LOADED")
+    pcall(ui.ApplyMinimapButton)
+  end)
 end

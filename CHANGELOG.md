@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.7
+- The minimap button is now made before login, so minimap addons that gather buttons into
+  one panel pick it up. In 1.1.6 it was made a few seconds too late and stayed on the map.
+
 ## 1.1.6
 - A minimap button. Left click hides or shows every window, right click opens setup, and
   you can drag it around the minimap. Minimap addons that gather buttons into one panel

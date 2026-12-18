@@ -1,4 +1,17 @@
 dofile("t100_common.lua")
+-- made at ADDON_LOADED, before login, with nothing saved yet
+do
+  local chunk = assert(loadfile("../GoldSplit.lua")); chunk("GoldSplit")
+  fire("ADDON_LOADED", "SomethingElse"); check(frame("GoldSplitMinimapButton") == nil, "another addon loading does not make the button")
+  fire("ADDON_LOADED", "GoldSplit")
+  local early = frame("GoldSplitMinimapButton")
+  check(early ~= nil and early.icon ~= nil, "the button exists before login, with an icon field")
+  fire("PLAYER_LOGIN"); advance(5); advance(5)
+  local n = 0; for _, fr in ipairs(FRAMES) do if fr.frameName == "GoldSplitMinimapButton" then n = n + 1 end end
+  check(n == 1, "login does not make a second one", n)
+  check(GoldSplitDB.lastError == nil, "no error on that path", GoldSplitDB.lastError and GoldSplitDB.lastError.err)
+  FRAMES = {}; GoldSplitDB = nil
+end
 load_addon()
 GoldSplitDB.autoTrack.Maraudon = true
 -- minimap button: exists, named, child of the minimap, wide enough for button collectors
