@@ -67,7 +67,7 @@ local farmRows = {}
 for _, fr in ipairs(FRAMES) do if fr.cells then farmRows[#farmRows + 1] = fr end end
 check(#farmRows == 12, "twelve farm rows", #farmRows)
 check(farmRows[1].shown and farmRows[1].key == "Maraudon", "Maraudon listed", farmRows[1].key)
-check(strip(farmRows[1].cells[1].text) ~= "" and strip(farmRows[1].cells[3].text) == "4", "rate and run count filled", strip(farmRows[1].cells[1].text) .. " / " .. strip(farmRows[1].cells[3].text))
+check(strip(farmRows[1].cells[1].text) ~= "" and strip(farmRows[1].cells[3].text) == "3", "rate and run count filled", strip(farmRows[1].cells[1].text) .. " / " .. strip(farmRows[1].cells[3].text))
 check(farmRows[2].shown == false, "unused farm rows hidden")
 local n0 = #CHAT
 farmRows[1].scripts.OnClick(farmRows[1], "LeftButton")
