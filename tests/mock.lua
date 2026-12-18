@@ -41,7 +41,7 @@ function CreateFrame(kind, name, parent, template)
   fr.SetText=function(s,t) s.text=t end
   fr.GetPoint=function() return "CENTER",nil,"CENTER",0,0 end
   fr.Show=function(s) s.shown=true end; fr.Hide=function(s) s.shown=false end; fr.IsShown=function(s) return s.shown end
-  fr.CreateTexture=function() local t={} for _,m in ipairs{"SetAllPoints","SetColorTexture","SetBlendMode","SetVertexColor","SetPoint","SetHeight","ClearAllPoints","SetSize"} do t[m]=function() end end t.shown=true t.Show=function(s) s.shown=true end t.Hide=function(s) s.shown=false end return t end
+  fr.CreateTexture=function() local t={} for _,m in ipairs{"SetTexture","SetTexCoord","SetAllPoints","SetColorTexture","SetBlendMode","SetVertexColor","SetPoint","SetHeight","ClearAllPoints","SetSize"} do t[m]=function() end end t.shown=true t.Show=function(s) s.shown=true end t.Hide=function(s) s.shown=false end return t end
   for _,m in ipairs{"SetHeight","SetWidth"} do fr[m]=function() end end
   for _,m in ipairs{"SetNormalTexture","SetHighlightTexture","SetCheckedTexture","SetThumbTexture"} do fr[m]=function(_, path) if type(path)=="string" and path:lower():find("addons") then error("addon texture file referenced: "..path) end end end
   fr.GetHighlightTexture=function() return {SetVertexColor=function() end} end
@@ -55,6 +55,7 @@ function CreateFrame(kind, name, parent, template)
   FRAMES[#FRAMES+1]=fr; return fr
 end
 UIParent = { GetEffectiveScale=function() return 0.8 end }; BackdropTemplateMixin = {}
+Minimap = { GetWidth=function() return 140 end, GetCenter=function() return 700, 500 end, GetEffectiveScale=function() return 0.8 end }
 function GetCursorPosition() return 800, 400 end
 TIPS = {}
 GameTooltip = { SetOwner=function() end, SetText=function(_,t) TIPS[#TIPS+1]=t end, AddLine=function() end, Show=function() end, Hide=function() end }

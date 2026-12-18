@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.6
+- A minimap button. Left click hides or shows every window, right click opens setup, and
+  you can drag it around the minimap. Minimap addons that gather buttons into one panel
+  now pick GoldSplit up. Turn it off in setup or with `/gsplit minimap`.
+- Each run now saves what it had earned at every boss kill. Nothing on screen changes; it
+  is there so the saved file can show what each part of a route pays.
+
 ## 1.1.5
 - The first button follows what you are doing: Start and Pause for the open-world
   stopwatch, Stop inside a tracked dungeon run (click twice), Start to track a run that was

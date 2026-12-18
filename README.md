@@ -61,6 +61,7 @@ Open an issue on this repository, or leave a comment on the [CurseForge page](ht
 | `/gsplit setup` | The setup window |
 | `/gsplit reset` | Reset your instances (also the Reset button) |
 | `/gsplit toggle` | Hide or show every window at once (also a left click on the addon button) |
+| `/gsplit minimap` | Turn the minimap button off or on |
 | `/gsplit show`, `hide` | The main window |
 | `/gsplit lock`, `lock splits` | Lock the main window or the splits window |
 | `/gsplit splits` | Show or hide the splits window |

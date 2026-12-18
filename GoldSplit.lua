@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.5"
+local VERSION = "1.1.6"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -1218,6 +1218,10 @@ local function bossDown(name, fight, bestFight)
   end
   local split = round1(runElapsed(r))
   r.splits[name] = split
+  -- what the run had earned when this boss died: loot value plus coin. Saved only,
+  -- so the saved file can answer what each stretch of a run pays.
+  r.earnedAt = r.earnedAt or {}
+  r.earnedAt[name] = (r.value or 0) + (r.coin or 0)
   noteBossSeen(r.inst, name)
   local rec = recordsFor(r.inst)
   local best = rec.splits[name]
@@ -2941,6 +2945,7 @@ local function tabWindows(pg)
   optCheck(c, "Lock position and size", 120, -28, function() return opt.locked end, function(v) opt.locked = v end)
   optCheck(c, "Only while farming (hide when idle)", 8, -50, function() return opt.onlyFarming end, function(v) opt.onlyFarming = v end)
   optCheck(c, "Session details rows", 8, -72, function() return opt.details end, function(v) opt.details = v end)
+  optCheck(c, "Minimap button", 170, -72, function() return opt.minimapButton ~= false end, function(v) opt.minimapButton = v; ui.ApplyMinimapButton() end)
   optSlider(c, "Scale", 12, -104, 0.6, 1.6, 0.05, "%.2f", function() return opt.scale or 1 end, function(v) opt.scale = v end)
   optSlider(c, "Width", 12, -146, MIN_W, MAX_W, 5, "%d", function() return opt.width or 220 end, function(v) opt.width = v end)
   optSlider(c, "Background opacity, all windows", 12, -188, 0, 100, 5, "%d%%",
@@ -3593,7 +3598,7 @@ function handlers.PLAYER_LOGIN()
   later("first", 4, function()
     -- every step on its own, so one that fails cannot stop the windows from being built
     local steps = { snapGear, snapStats, snapProfessions, snapBags, readCooldowns, checkZone,
-      buildWindow, ui.BuildOptions, ui.Refresh }
+      buildWindow, ui.BuildOptions, ui.Refresh, function() ui.ApplyMinimapButton() end }
     -- versions before 1.1.1 logged every zone-in as a new instance: mark this hour's repeats
     table.insert(steps, 6, function()   -- before the zone check, which may log a new entry
       local ev, cut, lastEnter = me.events, now() - 3600, {}
@@ -4126,6 +4131,11 @@ SlashCmdList["GOLDSPLIT"] = function(input)
     ui.ResetInstances()
   elseif cmd == "toggle" or cmd == "all" then
     ui.ToggleAll()
+  elseif cmd == "minimap" then
+    opt.minimapButton = (opt.minimapButton == false)
+    ui.ApplyMinimapButton()
+    say(opt.minimapButton and "Minimap button on." or "Minimap button off.")
+    if ui.SyncOptions then ui.SyncOptions() end
   elseif cmd == "show" then
     showWindow(true)
   elseif cmd == "hide" then
@@ -4218,4 +4228,57 @@ end
 
 function GoldSplit_OnAddonCompartmentLeave()
   if GameTooltip then pcall(GameTooltip.Hide, GameTooltip) end
+end
+
+---------------------------------------------------------------------------
+-- A plain button on the minimap. It does what the addon menu entry does, and
+-- it is what minimap addons that gather buttons into one panel look for.
+-- Drag it around the minimap edge. Setup or /gsplit minimap turns it off.
+---------------------------------------------------------------------------
+function ui.ApplyMinimapButton()
+  if not me or not Minimap or not CreateFrame then return end
+  local b = ui.mini
+  if opt.minimapButton == false then
+    if b then b:Hide() end
+    return
+  end
+  if b then b:Show() return end
+  b = CreateFrame("Button", "GoldSplitMinimapButton", Minimap)
+  ui.mini = b
+  b:SetSize(31, 31)
+  b:SetFrameStrata("MEDIUM")
+  b:SetFrameLevel(8)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  b:RegisterForDrag("LeftButton")
+  local icon = b:CreateTexture(nil, "BACKGROUND")
+  icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+  icon:SetSize(20, 20)
+  icon:SetPoint("CENTER", 0, 0)
+  local ring = b:CreateTexture(nil, "OVERLAY")
+  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  ring:SetSize(53, 53)
+  ring:SetPoint("TOPLEFT", 0, 0)
+  b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+  local function place()
+    local a = math.rad(tonumber(db.minimapAngle) or 215)
+    local r = ((Minimap.GetWidth and Minimap:GetWidth()) or 140) / 2 + 5
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+  end
+  local function follow()
+    local ok = pcall(function()
+      local mx, my = Minimap:GetCenter()
+      local cx, cy = GetCursorPosition()
+      local sc = Minimap:GetEffectiveScale()
+      db.minimapAngle = math.deg(math.atan2(cy / sc - my, cx / sc - mx))
+    end)
+    if ok then place() end
+  end
+  b:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", follow) end)
+  b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  b:SetScript("OnClick", function(_, button) GoldSplit_OnAddonCompartmentClick(nil, button) end)
+  b:SetScript("OnEnter", function(self) GoldSplit_OnAddonCompartmentEnter(nil, self) end)
+  b:SetScript("OnLeave", GoldSplit_OnAddonCompartmentLeave)
+  place()
 end

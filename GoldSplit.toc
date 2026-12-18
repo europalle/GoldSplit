@@ -2,7 +2,7 @@
 ## Title: GoldSplit
 ## Notes: Gold per hour and speedrun splits for dungeon farming, an open-world loot timer, your farms ranked by your own numbers, and item cooldown reminders. /gsplit setup opens the setup window.
 ## Author: Bubbi
-## Version: 1.1.5
+## Version: 1.1.6
 ## SavedVariables: GoldSplitDB
 ## OptionalDeps: TradeSkillMaster, Auctionator
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02

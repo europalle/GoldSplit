@@ -148,7 +148,8 @@ TIPS = {}
 for _, fr in ipairs(FRAMES) do if fr.scripts.OnEnter then fr.scripts.OnEnter(fr); fr.scripts.OnLeave(fr) end end
 check(#TIPS >= 6, "tooltips on the main window buttons", #TIPS)
 opt.tips = false; TIPS = {}
-for _, fr in ipairs(FRAMES) do if fr.scripts.OnEnter then fr.scripts.OnEnter(fr) end end
+-- the minimap button keeps its tooltip, like the addon menu entry: it is how you learn its clicks
+for _, fr in ipairs(FRAMES) do if fr.scripts.OnEnter and fr.frameName ~= "GoldSplitMinimapButton" then fr.scripts.OnEnter(fr) end end
 check(#TIPS == 0, "tooltips can be switched off")
 opt.tips = nil
 
