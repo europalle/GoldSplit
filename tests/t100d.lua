@@ -38,28 +38,15 @@ for n = 1, 3 do
   advance(10); leave(); advance(20)
 end
 
--- combat log: readable events still count kills
-INSIDE = true; fire("PLAYER_ENTERING_WORLD"); advance(3)
-CLEU = { 0, "UNIT_DIED", nil, nil, nil, nil, nil, "Creature-0-1-2-3-999-000", "Some Mob" }
-fire("COMBAT_LOG_EVENT_UNFILTERED")
-check(me().runs[#me().runs].kills == 1, "readable combat log still counts kills")
-leave()
--- unreadable: switches itself off after 300 events
+-- the combat log is never asked for: Forever blocks the request and counts it as an error
 relog("Bubbi", "Hunter", "HUNTER")
 GoldSplitDB.autoTrack.Maraudon = true
 enter()
 local cl; for _, fr in ipairs(FRAMES) do if fr.events.COMBAT_LOG_EVENT_UNFILTERED then cl = fr end end
-check(cl ~= nil, "combat log listener on inside a dungeon")
-CLEU = {}
-for i = 1, 299 do fire("COMBAT_LOG_EVENT_UNFILTERED") end
-check(cl.events.COMBAT_LOG_EVENT_UNFILTERED == true, "still listening at 299 unreadable events")
-fire("COMBAT_LOG_EVENT_UNFILTERED")
-check(cl.events.COMBAT_LOG_EVENT_UNFILTERED == nil, "listener switched off after 300 unreadable events")
--- a combat log read that throws must not escape
-CombatLogGetCurrentEventInfo = function() error("secret") end
-check(pcall(cl.scripts.OnEvent, cl), "a failing combat log read is contained")
+check(cl == nil, "no frame registers for the combat log inside a dungeon")
 leave(); enter()
-check(cl.events.COMBAT_LOG_EVENT_UNFILTERED == nil, "and it stays off for the session")
+cl = nil; for _, fr in ipairs(FRAMES) do if fr.events.COMBAT_LOG_EVENT_UNFILTERED then cl = fr end end
+check(cl == nil, "nor on a later entry")
 leave()
 opt = GoldSplitDB.opt
 

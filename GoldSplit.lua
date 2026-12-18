@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.8"
+local VERSION = "1.1.9"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -716,7 +716,8 @@ local function enterInstance(name, instType, mapID)
   inInstance = true
   local last = me.runs[#me.runs]
   local t = now()
-  if not ui.cleuOff then cleu:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end
+  -- The combat log is not listened to. Forever forbids addons from registering for it
+  -- (the game logs a blocked action each time), and what it carried was unreadable anyway.
   if last and last.inst == name and not last.t1 and (t - (last.last or last.t0)) <= 1800 then
     -- a /reload inside the dungeon: same run, keep counting
     logEvent("reload", name)

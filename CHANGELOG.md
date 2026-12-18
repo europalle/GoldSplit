@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.9
+- GoldSplit no longer asks the game for the combat log when you enter a dungeon. Forever
+  blocks that request and counted it as an addon error every time, which could lead to the
+  game's "too many errors in your UI" warning.
+
 ## 1.1.8
 - The instance count now follows the game: an instance holds its slot until one hour after
   you left it, not one hour after you entered. The timer on the Instances row shows when
