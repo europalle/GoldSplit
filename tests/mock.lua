@@ -102,6 +102,8 @@ function GetRealZoneText() return "Maraudon" end
 function CombatLogGetCurrentEventInfo() return unpack(CLEU) end
 LOOT_ITEM_SELF="You receive loot: %s."; LOOT_ITEM_PUSHED_SELF="You receive item: %s."; LOOT_ITEM_CREATED_SELF="You create: %s."
 INSTANCE_RESET_SUCCESS="%s has been reset."
+TRANSFER_ABORT_TOO_MANY_INSTANCES="You have entered too many instances recently."
+INSTANCE_RESET_FAILED="Cannot reset %s.  There are players still inside the instance."
 SlashCmdList = {}
 ChatTypeInfo = {RAID_WARNING={}}; RaidWarningFrame={}; RAIDNOTICE = {}; function RaidNotice_AddMessage(_, m) RAIDNOTICE[#RAIDNOTICE+1]=m end; SOUNDS = {}; function PlaySound(id) SOUNDS[#SOUNDS+1]=id end
 

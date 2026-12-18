@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.8
+- The instance count now follows the game: an instance holds its slot until one hour after
+  you left it, not one hour after you entered. The timer on the Instances row shows when
+  the next slot really frees.
+- A reset the game carries out without its "has been reset" message is now counted. Before,
+  the next run was taken for the same instance and left out of the count.
+- When the game says "You have entered too many instances recently", GoldSplit takes its
+  word for it, shows 5 of 5, and says when it expects the next slot.
+
 ## 1.1.7
 - The minimap button is now made before login, so minimap addons that gather buttons into
   one panel pick it up. In 1.1.6 it was made a few seconds too late and stayed on the map.

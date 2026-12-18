@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.7"
+local VERSION = "1.1.8"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -607,24 +607,53 @@ local function resetBetween(a, b, inst)
   return false
 end
 
--- New instances entered on this account in the last hour (the game allows 5). Walking back
--- into a dungeon that was not reset is the same instance and is marked "same" when logged.
+-- Instances that count against the game's limit of 5 an hour, on this account. An instance
+-- holds its slot until one hour after you were last inside it: the hour runs from leaving,
+-- not from entering. Each "enter" in the log carries that moment in its sixth field (older
+-- entries have none and fall back to the entry time). Walking back into a dungeon that was
+-- not reset is the same instance and is marked "same" when logged.
+-- Returns the count and the seconds until the next slot frees.
 local function instanceInfo()
-  local n, oldest, cut = 0, nil, now() - 3600
+  local t = now()
+  local n, soonest, cut, scan = 0, nil, t - 3600, t - 4 * 3600
   for _, c in pairs(db.chars) do
     local ev = c.events
     if type(ev) == "table" then
+      local newest = true
       for i = #ev, 1, -1 do
         local e = ev[i]
-        if type(e) ~= "table" or (e[1] or 0) < cut then break end
+        if type(e) ~= "table" or (e[1] or 0) < scan then break end
         if e[2] == "enter" and e[5] ~= "same" then
-          n = n + 1
-          if not oldest or e[1] < oldest then oldest = e[1] end
+          -- still inside it: the newest entry of the character being played
+          local inside = newest and c == me and inInstance
+          newest = false
+          local out = inside and t or (e[6] or e[1])
+          if out > cut then
+            n = n + 1
+            if not inside and (not soonest or out < soonest) then soonest = out end
+          end
         end
       end
     end
   end
-  return n, oldest and (oldest + 3600 - now()) or 0
+  -- the game itself said the limit was reached, and no dungeon has let us in since
+  if db.capUntil and t < db.capUntil and n < 5 then
+    return 5, db.capUntil - t
+  end
+  return n, soonest and (soonest + 3600 - t) or 0
+end
+
+-- Stamps the instance this character is in, or was last in, as "inside until now".
+local function stampInstance()
+  local ev = me and me.events
+  if type(ev) ~= "table" then return end
+  for i = #ev, math.max(1, #ev - 3000), -1 do
+    local e = ev[i]
+    if type(e) == "table" and e[2] == "enter" and e[5] ~= "same" then
+      e[6] = now()
+      return
+    end
+  end
 end
 
 -- Characters that can share gold and items with this one: the same realm (in Forever,
@@ -723,6 +752,7 @@ local function enterInstance(name, instType, mapID)
     loots = 0, skins = 0, deaths = 0, tag = tagNow(), same = same or nil }
   runClockStart(me.runs[#me.runs])
   logEvent("enter", name, mapID, same and "same" or nil)
+  db.capAt, db.capUntil = nil, nil   -- the game let us in
   if #me.runs > 400 then table.remove(me.runs, 1) end
   -- said once, when the limit is reached, not on every entry after that
   local n, freeIn = instanceInfo()
@@ -834,6 +864,7 @@ end
 
 local function leaveInstance()
   inInstance = false
+  stampInstance()
   cleu:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
   if ui.HidePrompt then ui.HidePrompt() end
   local skipped = openRun()
@@ -3613,6 +3644,24 @@ function handlers.PLAYER_LOGIN()
         end
       end
     end)
+    -- versions before 1.1.8 did not note when an instance was left. Fill that in for the
+    -- last few hours from the saved runs, once, so the hourly count is right straight away.
+    table.insert(steps, 7, function()
+      if me.since118 then return end
+      me.since118 = true
+      local ev, cut = me.events, now() - 4 * 3600
+      local owner   -- the entry that began the instance the events being walked belong to
+      local byStart = {}
+      for _, r in ipairs(me.runs) do if r.t0 and r.t1 and r.t0 >= cut then byStart[r.t0] = r.t1 end end
+      for i = 1, #ev do
+        local e = ev[i]
+        if type(e) == "table" and e[2] == "enter" and (e[1] or 0) >= cut then
+          if e[5] ~= "same" then owner = e end
+          local out = byStart[e[1]]
+          if owner and out and (owner[6] or 0) < out then owner[6] = out end
+        end
+      end
+    end)
     for i, step in ipairs(steps) do
       local ok, err = pcall(step)
       if not ok then db.lastError = { t = now(), where = "login step " .. i, err = tostring(err) } end
@@ -3659,6 +3708,7 @@ function handlers.PLAYER_LOGOUT()
     me.moneyAt = now()
   end
   me.lastLogout = now()
+  if inInstance then stampInstance() end   -- logged out inside: last seen in it now
   local r = currentRun()
   if r then r.last = now() end
   -- the stopwatch does not run while logged out: bank what it has
@@ -3779,7 +3829,7 @@ local resetPattern
 -- It is only remembered so that a message the addon is not allowed to read, arriving right
 -- after the command, can still be taken as the reset.
 local lastResetSeen = 0
-local function noteReset(inst)
+local function noteReset(inst, silent)
   if not me then return end
   if now() - lastResetSeen < 5 then return end
   lastResetSeen = now()
@@ -3787,12 +3837,80 @@ local function noteReset(inst)
   logEvent("reset", inst or (last and last.inst) or "?")
   if last then last.resetAfter = now() end
   me.resets = nil
-  -- the same count as the Instances row in the window: dungeons entered this hour
-  say(string.format("%s reset. Instances entered this hour: %d of 5.",
-    inst or (last and last.inst) or "Instances", (instanceInfo())))
+  -- the same count as the Instances row in the window
+  local n, freeIn = instanceInfo()
+  say(string.format("%s reset%s. Instances this hour: %d of 5%s.",
+    inst or (last and last.inst) or "Instances", silent and " (the game sent no message)" or "", n,
+    (n >= 5 and freeIn > 0) and (", next slot in " .. clock(freeIn)) or ""))
+end
+
+-- The newest dungeon entry on the account that no reset has followed: the instance a reset
+-- would act on. Nil when there is nothing to reset.
+local function unresetEntry()
+  local newest
+  for _, c in pairs(db.chars) do
+    local ev = c.events
+    if type(ev) == "table" then
+      for i = #ev, math.max(1, #ev - 3000), -1 do
+        local e = ev[i]
+        if type(e) == "table" and e[2] == "enter" then
+          if not newest or e[1] > newest[1] then newest = e end
+          break
+        end
+      end
+    end
+  end
+  if newest and (now() - newest[1]) <= 4 * 3600 and not resetBetween(newest[1] + 1, now(), newest[3]) then
+    return newest
+  end
+end
+
+-- The game sometimes resets without saying so. A reset command given outside a dungeon,
+-- with an instance waiting to be reset, that the game neither confirmed nor refused within
+-- two seconds, is taken as a reset. Pressing it again changes nothing: by then there is
+-- nothing left to reset.
+local function resetCommanded()
+  ui.resetClick = now()
+  local click = ui.resetClick
+  if not (C_Timer and C_Timer.After) then return end
+  C_Timer.After(2, function()
+    if not me or ui.resetClick ~= click or inInstance then return end
+    if lastResetSeen >= click or (ui.resetFailed or 0) >= click then return end
+    local e = unresetEntry()
+    if e then noteReset(e[3], true) end
+  end)
+end
+
+local function matches(msg, global)
+  local text = _G[global]
+  if type(text) ~= "string" then return false end
+  local pattern = "^" .. text:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
+  local ok, hit = pcall(string.match, msg, pattern)
+  return ok and hit ~= nil
+end
+
+-- The game refusing an entry: "You have entered too many instances recently."
+local function noteCapped()
+  if db.capAt and (now() - db.capAt) < 20 then return end
+  local _, freeIn = instanceInfo()
+  db.capAt = now()
+  -- treated as full until the next slot GoldSplit knows of frees; ten minutes if it knows none
+  db.capUntil = now() + (freeIn > 0 and freeIn or 600)
+  ui.capped = true
+  say("|cffff5555The game says you are at the instance limit.|r " ..
+    (freeIn > 0 and ("By GoldSplit's count the next slot frees in " .. clock(freeIn) .. ".") or "GoldSplit cannot tell when the next slot frees."))
+  if ui.Refresh then ui.Refresh() end
+end
+
+function handlers.UI_ERROR_MESSAGE(_, msg)
+  if matches(msg, "TRANSFER_ABORT_TOO_MANY_INSTANCES") then noteCapped() end
 end
 
 function handlers.CHAT_MSG_SYSTEM(msg)
+  if matches(msg, "TRANSFER_ABORT_TOO_MANY_INSTANCES") then noteCapped() return end
+  for _, g in ipairs({ "INSTANCE_RESET_FAILED", "INSTANCE_RESET_FAILED_OFFLINE", "INSTANCE_RESET_FAILED_ZONING" }) do
+    if matches(msg, g) then ui.resetFailed = now() return end
+  end
   if not INSTANCE_RESET_SUCCESS then return end
   if not resetPattern then
     resetPattern = "^" .. INSTANCE_RESET_SUCCESS:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
@@ -3807,7 +3925,7 @@ function handlers.CHAT_MSG_SYSTEM(msg)
 end
 
 if hooksecurefunc and ResetInstances then
-  hooksecurefunc("ResetInstances", function() ui.resetClick = now() end)
+  hooksecurefunc("ResetInstances", resetCommanded)
 end
 
 f:SetScript("OnEvent", function(_, event, ...)
