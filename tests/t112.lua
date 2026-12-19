@@ -30,7 +30,7 @@ slash("toggle"); slash("preview")
 check(opt.hideAll == nil, "preview ends hide-all")
 slash("preview")
 -- setup: the button on every tab, and ticking Show
-slash("setup")
+slash("options")
 local allBtn; for _, fr in ipairs(FRAMES) do if fr.Label and strip(fr.Label.text) == "Hide all windows" then allBtn = fr end end
 check(allBtn ~= nil, "setup has a hide-all button")
 allBtn.scripts.OnClick(allBtn, "LeftButton")

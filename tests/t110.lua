@@ -38,7 +38,7 @@ slash("track"); check(chatHas("Cooldown reminders: none"), "track with nothing l
 opt.export = true
 fire("PLAYER_EQUIPMENT_CHANGED"); advance(3); MONEY = MONEY + 1; fire("PLAYER_MONEY")
 check(c.gear ~= nil and #c.goldLog > 0 and kinds(c).money == 1, "export on: details are recorded")
-slash("setup")
+slash("options")
 local wipe; for _, fr in ipairs(FRAMES) do if fr.Label and strip(fr.Label.text) == "Delete recorded details" then wipe = fr end end
 check(wipe ~= nil, "delete button exists")
 wipe.scripts.OnClick(wipe, "LeftButton")

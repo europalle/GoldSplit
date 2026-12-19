@@ -17,7 +17,7 @@ check(opt.details == true and toggle.Upright.shown == false, "click opens the de
 toggle.scripts.OnClick(toggle)
 check(opt.details == false and toggle.Upright.shown == true, "click again closes them")
 -- setup's tick box keeps the toggle in step
-slash("setup")
+slash("options")
 local box; for _, fr in ipairs(FRAMES) do if fr.fs and fr.fs[1] and strip(fr.fs[1].text) == "Session details rows" then box = fr end end
 box.checked = true; box.scripts.OnClick(box)
 check(opt.details == true and toggle.Upright.shown == false, "setup tick box and the toggle stay in step")

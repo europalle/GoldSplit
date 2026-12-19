@@ -23,7 +23,7 @@ The Farms tab lists every place you have farmed, best first: net gold per hour, 
 
 ## Getting started
 
-Walk into a dungeon and GoldSplit asks whether to track the run. That is all it needs. `/gsplit setup`, or the gear button, opens the setup window with every setting and command.
+The first time you log in, a short setup asks three things: what you want to see, where your loot comes from, and which rows to show. Your windows show a sample while you answer. After that, walk into a dungeon and GoldSplit asks whether to track the run. `/gsplit setup` runs the setup again; `/gsplit options`, or the gear button, opens the settings with every option and command.
 
 ## Prices
 
@@ -58,7 +58,8 @@ Open an issue on this repository, or leave a comment on the [CurseForge page](ht
 | Command | What it does |
 |---|---|
 | `/gsplit` | Status, and the last error if there was one |
-| `/gsplit setup` | The setup window |
+| `/gsplit setup` | The first-time setup: what to show, your loot, the rows |
+| `/gsplit options` | The settings window |
 | `/gsplit reset` | Reset your instances (also the Reset button) |
 | `/gsplit toggle` | Hide or show every window at once (also a left click on the addon button) |
 | `/gsplit minimap` | Turn the minimap button off or on |
@@ -86,7 +87,7 @@ By default GoldSplit saves your runs, farms, best times, settings, bag and bank 
 
 There is an optional setting, off by default, that also records gear, stats, professions,
 recipes, trainer lists and a detailed event log for use by outside tools. You can delete what
-it recorded from the setup window at any time.
+it recorded from the settings window at any time.
 
 ## Tests
 

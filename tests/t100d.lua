@@ -5,7 +5,7 @@ GoldSplitDB = { version = "0.9.0" }
 WRITES, MISSING = {}, {}
 local known = { GetTime=1, InCombatLockdown=1, C_SpecializationInfo=1, GetTalentTabInfo=1, UnitExists=1, UnitCreatureFamily=1, GetSubZoneText=1,
   GetRepairAllCost=1, C_Spell=1, GetSpellInfo=1, InterfaceOptions_AddCategory=1, InterfaceOptionsFrame_OpenToCategory=1, hooksecurefunc=1,
-  ResetInstances=1, IsMouseButtonDown=1, GameFontHighlight=1, CR_HIT_MELEE=1, CR_HIT_RANGED=1, Constants=1, GetRangedHaste=1,
+  ResetInstances=1, IsMouseButtonDown=1, C_PlayerInteractionManager=1, GetInboxNumItems=1, GetInboxHeaderInfo=1, GetInboxItem=1, GetInboxText=1, GetInboxItemLink=1, GameFontHighlight=1, CR_HIT_MELEE=1, CR_HIT_RANGED=1, Constants=1, GetRangedHaste=1,
   GetRangedHitModifier=1, GoldSplitDB=1, SOUNDKIT=1, Auctionator=1, GetCombatRatingBonus=1, GetItemInfo=1, GetItemCount=1, GetItemCooldown=1, GetItemIcon=1,
   GetNumSkillLines=1, GetSkillLineInfo=1, GetContainerNumSlots=1, GetContainerItemInfo=1, GetNumTradeSkills=1, GetTradeSkillInfo=1,
   GetTradeSkillLine=1, GetTradeSkillItemLink=1, GetTradeSkillNumReagents=1, GetTradeSkillReagentInfo=1, GetTradeSkillReagentItemLink=1 }
@@ -20,7 +20,7 @@ GetInventoryItemLink = realLink
 check(frame("GoldSplitFrame") ~= nil, "main window built although a login step failed")
 check(GoldSplitDB.lastError and GoldSplitDB.lastError.where == "login step 1", "the failed step is recorded", GoldSplitDB.lastError and GoldSplitDB.lastError.where)
 GoldSplitDB.lastError = nil
-check(chatHas("Updated to v1%.1%."), "one-time update line")
+check(chatHas("Updated to v1%.%d"), "one-time update line")
 local opt = GoldSplitDB.opt
 GoldSplitDB.autoTrack.Maraudon = true
 
@@ -51,7 +51,7 @@ leave()
 opt = GoldSplitDB.opt
 
 -- setup window
-slash("setup")
+slash("options")
 local setup, content = frame("GoldSplitSetupFrame"), frame("GoldSplitSetupContent")
 check(setup and setup.shown and content and content.parent == setup, "setup window open with the page inside")
 local tabs = {}
@@ -121,12 +121,12 @@ end
 check(GoldSplitDB.lastError == nil, "no error after clicking everything", GoldSplitDB.lastError and (GoldSplitDB.lastError.where .. ": " .. GoldSplitDB.lastError.err))
 
 -- gear toggles, /gsplit setup shows, the game's own options page borrows the same content
-slash("setup"); check(setup.shown, "/gsplit setup shows")
+slash("options"); check(setup.shown, "/gsplit options shows")
 local panel = frame("GoldSplitOptionsPanel")
 check(type(panel.OnCommit) == "function" and type(panel.OnRefresh) == "function" and type(panel.OnDefault) == "function", "options page has the hooks the game may call")
 panel.scripts.OnShow(panel)
 check(content.parent == panel and setup.shown == false, "Esc > Options page borrows the content and closes the setup window")
-slash("setup")
+slash("options")
 check(content.parent == setup and setup.shown, "and the setup window takes it back")
 slash("options blizzard"); check(OPENED ~= nil, "/gsplit options blizzard opens the game's page")
 

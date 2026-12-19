@@ -99,9 +99,11 @@ leave()
 -- 8. instance limit: warning at 5 an hour, ping when a slot frees
 advance(4000)
 CHAT = {}
+IDS = true
 for i = 1, 5 do enter(); advance(30); kill("A", 1, 5); leave(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(6) end
 check(chatHas("Instance 5 of 5 this hour"), "warning at the instance limit", CHAT[#CHAT])
 RAIDNOTICE = {}
 advance(3300); advance(31); advance(31); advance(31); advance(200); advance(31)
 check(chatHas("An instance slot is free again"), "ping when a slot frees")
+IDS = false
 done("A core")

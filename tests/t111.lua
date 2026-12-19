@@ -4,7 +4,7 @@ GoldSplitDB.autoTrack.Maraudon = true
 slash("speedrun on")
 local function instances()
   local fr = frame("GoldSplitFrame")
-  for i, fs in ipairs(fr.fs) do if strip(fs.text) == "Instances:" then return strip(fr.fs[i + 1].text) end end
+  for i, fs in ipairs(fr.fs) do if strip(fs.text) == "Instances:" then return (strip(fr.fs[i + 1].text):gsub("^~", "")) end end
 end
 local function reset() fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(6) end
 local function run(a, b) enter(); advance(a or 60); kill("A", 1); advance(b or 60); kill("B", 2); advance(5); leave() end
@@ -31,7 +31,7 @@ for i = 3, 4 do reset(); run() end
 check(not chatHas("of 5 this hour"), "no warning below the limit")
 reset(); CHAT = {}
 enter()
-check(chatHas("Instance 5 of 5 this hour"), "warning when the fifth instance is entered", CHAT[#CHAT])
+check(not chatHas("Instance 5 of 5 this hour"), "a count worked out without instance ids is kept out of chat", CHAT[#CHAT])
 advance(60); kill("A", 1); leave()
 CHAT = {}
 enter(); advance(5); leave(); enter(); advance(5); leave()

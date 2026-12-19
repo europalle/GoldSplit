@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.2.3
+- **A first-time setup.** A window of its own asks three things: what you want to see (the
+  gold window, the split timer, or both), where your loot comes from, and which rows to
+  show. While it is open both windows show a sample, so every choice is visible at once. It
+  opens when you log in until you finish it, press "I am already set up" or "Don't show
+  this again"; closing it with the X only puts it off. `/gsplit setup` opens it any time.
+  Each step starts on what you have now, so clicking through changes nothing.
+- The tabbed window is now called settings: the gear button or `/gsplit options` opens it.
+- **Loot by mail as a choice.** With it on, gold per hour is your average for the dungeon:
+  everything collected so far over all the time spent there.
+- The rows under the speedrun timer (Previous Segment, Best Possible Time, Sum of Best,
+  Personal Best) can each be switched off.
+- **Loot that comes by mail is counted.** A boss you kill and do not loot has its loot mailed
+  to you by Steamwheedle Lost and Found ("Lost Item"). GoldSplit counts those items when they
+  leave your mailbox, whoever takes them out: the game's mail window, TradeSkillMaster or any
+  other addon. They go to the farm's totals and, if it is still open, to the session, never
+  to a run's splits. The mail does not say where it is from, so it is credited to the farm
+  whose bosses were left unlooted, else to the last farm. English game client only for now.
+- **A warning sign on gold per hour while loot is waiting.** When bosses die and are not
+  looted, GPH and TGPH show a small yellow warning sign. Hover it: it says how many bosses
+  were left and that the number is right again once you collect the mail.
+- Items handed over at a mailbox, the auction house or in a trade are no longer taken for
+  loot by the open-world stopwatch.
+- Looted coin is counted again after a mailbox visit. On Forever the game does not always say
+  the mailbox was closed, and until the next /reload GoldSplit filed every coin you looted as
+  mail and left it out of the run, the session and gold per hour. A window is now also taken
+  as closed when a fight starts, after a loading screen, and when the game reports the
+  interaction as ended.
+- New optional row: **TGPH**, gold per hour after the consumables you used. Potions,
+  elixirs, food, bandages, arrows and bullets that leave your bags during a farm are
+  counted at the same price as loot, so a potion you loot and drink comes to zero. Items
+  you sell, mail, bank, auction or trade away are not counted. Switch it on in setup under
+  "Rows in the main window". With "Session details" on there is a "Consumes used" row too.
+- Instances are now told apart by their own id. The game gives every copy of a dungeon an
+  id, and it is part of the GUID of each creature inside. GoldSplit reads it from a mob you
+  target, mouse over, see a nameplate of or loot. The same id is the same instance even if
+  a reset was thought to have happened; a new id is a new instance even if no reset was
+  seen.
+- The instance count is only stated in chat when it is exact, meaning every entry in the
+  last hour has an id. Until then the window shows the count with a "~" in front, and the
+  "Instance 5 of 5", "slot is free again" and reset lines leave the number out.
+
 ## 1.1.11
 - Reset now always resets. The button and `/gsplit reset` send the reset straight to the
   game, with no checks of GoldSplit's own. Before, GoldSplit decided for itself whether you

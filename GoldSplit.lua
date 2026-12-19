@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.11"
+local VERSION = "1.2.3"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -19,7 +19,10 @@ local DEFAULT_BOSSES = {
 }
 
 local db, me, charKey, opt
-local state = { merchant = false, mail = false, ah = false, trainer = false, trade = false }
+local state = { merchant = false, mail = false, ah = false, trainer = false, trade = false, bank = false }
+-- Lua allows 200 local variables in one file and this one is close to that. New pieces hang
+-- their functions on this table and keep their own locals inside a do ... end block.
+local track = {}
 local inInstance, lastMoney
 local pending = {}
 
@@ -452,6 +455,10 @@ end
 ---------------------------------------------------------------------------
 local cleu = CreateFrame("Frame")
 local ui = {}
+-- A row under the speedrun timer is shown unless it was switched off: prev, bpt, sob, pb.
+function track.info(key) return not (opt and opt.srInfo and opt.srInfo[key] == false) end
+-- The first-time setup window is open: both windows then show a sample, whatever is hidden.
+function track.setupOpen() return (ui.wizard and ui.wizard:IsShown()) and true or false end
 local merchantSince
 
 local function openRun()
@@ -616,6 +623,9 @@ end
 local function instanceInfo()
   local t = now()
   local n, soonest, cut, scan = 0, nil, t - 3600, t - 4 * 3600
+  -- exact: every entry that bears on the count carries the instance's own id (see below),
+  -- so "same instance or a new one" was read from the game and not worked out.
+  local exact = true
   for _, c in pairs(db.chars) do
     local ev = c.events
     if type(ev) == "table" then
@@ -623,6 +633,7 @@ local function instanceInfo()
       for i = #ev, 1, -1 do
         local e = ev[i]
         if type(e) ~= "table" or (e[1] or 0) < scan then break end
+        if e[2] == "enter" and not e[7] and ((e[6] or e[1]) > cut or (c == me and inInstance and newest)) then exact = false end
         if e[2] == "enter" and e[5] ~= "same" then
           -- still inside it: the newest entry of the character being played
           local inside = newest and c == me and inInstance
@@ -638,22 +649,111 @@ local function instanceInfo()
   end
   -- the game itself said the limit was reached, and no dungeon has let us in since
   if db.capUntil and t < db.capUntil and n < 5 then
-    return 5, db.capUntil - t
+    return 5, db.capUntil - t, true   -- the game's own word
   end
-  return n, soonest and (soonest + 3600 - t) or 0
+  return n, soonest and (soonest + 3600 - t) or 0, exact
 end
 
 -- Stamps the instance this character is in, or was last in, as "inside until now".
 local function stampInstance()
   local ev = me and me.events
   if type(ev) ~= "table" then return end
+  local r = me.runs and me.runs[#me.runs]
+  local uid = r and not r.t1 and r.uid or nil
+  local newest
   for i = #ev, math.max(1, #ev - 3000), -1 do
     local e = ev[i]
     if type(e) == "table" and e[2] == "enter" and e[5] ~= "same" then
-      e[6] = now()
-      return
+      newest = newest or e
+      if not uid or e[7] == uid then e[6] = now() return end
     end
   end
+  if newest then newest[6] = now() end
+end
+
+---------------------------------------------------------------------------
+-- Which instance is this? The game gives every copy of a dungeon its own id, and that id
+-- is part of the GUID of every creature inside it: Creature-0-server-map-ID-npc-spawn.
+-- Reading it from a mob you target, mouse over, see a nameplate of or loot tells a new
+-- instance from the one you were just in without guessing from resets and timers.
+-- When the game will not show a GUID, nothing is learned and the old reasoning stands.
+---------------------------------------------------------------------------
+do
+local function entryOf(r)
+  local ev = me.events
+  if type(ev) ~= "table" then return nil end
+  local fallback
+  for i = #ev, math.max(1, #ev - 3000), -1 do
+    local e = ev[i]
+    if type(e) == "table" and e[2] == "enter" and e[3] == r.inst then
+      if e[1] == r.t0 then return e end
+      fallback = fallback or e
+      if e[1] < r.t0 - 5 then break end
+    end
+  end
+  return fallback
+end
+
+local function instanceKnown(r, uid)
+  r.uid = uid
+  local mine = entryOf(r)
+  if not mine then return end
+  mine[7] = uid
+  -- the same id as an earlier entry: the same instance, whatever the resets and timers said
+  local seen, prevHere
+  for _, c in pairs(db.chars) do
+    local ev = c.events
+    if type(ev) == "table" then
+      for i = #ev, math.max(1, #ev - 3000), -1 do
+        local e = ev[i]
+        if type(e) == "table" and (e[1] or 0) < now() - 6 * 3600 then break end
+        if type(e) == "table" and e[2] == "enter" and e ~= mine then
+          if e[7] == uid then seen = true end
+          if c == me and e[3] == r.inst and not prevHere then prevHere = e end
+        end
+      end
+    end
+  end
+  local was = mine[5]
+  if seen then
+    mine[5], r.same = "same", true
+  elseif prevHere and prevHere[7] then
+    -- the last entry here had a different id: a new instance, even if no reset was seen
+    mine[5], r.same = nil, nil
+  end
+  if mine[5] ~= was then logEvent("instid", r.inst, uid, mine[5] or "new") end
+  ui.capped = ((instanceInfo()) >= 5) or nil
+  if track.capCheck then track.capCheck() end
+  if ui.Refresh then ui.Refresh() end
+end
+
+function track.noteGUID(guid)
+  if not inInstance or not me then return end
+  local r = me.runs[#me.runs]
+  if not r or r.t1 or r.uidBad or not r.map then return end
+  if (r.uidLooks or 0) >= 12 then return end      -- enough looks: the id is settled
+  if issecretvalue and issecretvalue(guid) then return end
+  if type(guid) ~= "string" then return end
+  local kind, _, _, map, uid = strsplit("-", guid)
+  if (kind ~= "Creature" and kind ~= "Vehicle") or not uid or uid == "" then return end
+  if tonumber(map) ~= tonumber(r.map) then return end   -- a mob from outside the door
+  if not (IsInInstance()) then return end
+  r.uidLooks = (r.uidLooks or 0) + 1
+  if r.uid == uid then return end
+  if r.uid then
+    -- two ids inside one instance: the id is not what it is taken for here, so stop using it
+    r.uidBad, r.uid = true, nil
+    local e = entryOf(r)
+    if e then e[7] = nil end
+    return
+  end
+  instanceKnown(r, uid)
+end
+function track.lookAt(unit)
+  if not inInstance or not UnitGUID then return end
+  local ok, guid = pcall(UnitGUID, unit)
+  if ok then pcall(track.noteGUID, guid) end
+end
 end
 
 -- Characters that can share gold and items with this one: the same realm (in Forever,
@@ -712,6 +812,20 @@ local function startSession(inst, t)
   return me.session
 end
 
+-- Said once when the limit is reached, and only when the count is exact: a count that was
+-- worked out and not read from the game stays in the window, marked "~", and out of chat.
+track.capCheck = function()
+  local n, freeIn, exact = instanceInfo()
+  if n < 5 then ui.capSaid = nil return end
+  ui.capped = true
+  if exact and not ui.capSaid then
+    ui.capSaid = true
+    if opt.capWarn ~= false then
+      say(string.format("|cffff5555Instance %d of 5 this hour.|r The next slot frees in %s.", math.min(n, 5), clock(math.max(0, freeIn))))
+    end
+  end
+end
+
 local function enterInstance(name, instType, mapID)
   inInstance = true
   local last = me.runs[#me.runs]
@@ -755,14 +869,7 @@ local function enterInstance(name, instType, mapID)
   logEvent("enter", name, mapID, same and "same" or nil)
   db.capAt, db.capUntil = nil, nil   -- the game let us in
   if #me.runs > 400 then table.remove(me.runs, 1) end
-  -- said once, when the limit is reached, not on every entry after that
-  local n, freeIn = instanceInfo()
-  if n >= 5 and not ui.capped then
-    ui.capped = true
-    if opt.capWarn ~= false then
-      say(string.format("|cffff5555Instance %d of 5 this hour.|r The next slot frees in %s.", math.min(n, 5), clock(math.max(0, freeIn))))
-    end
-  end
+  track.capCheck()
   if opt.ask ~= false and not db.autoTrack[name] then
     if ui.ShowPrompt then ui.ShowPrompt(name) end
   end
@@ -824,6 +931,7 @@ local function finishRun(r)
     farmAdd(key, "dungeon", tag, "value", r.value or 0)
     farmAdd(key, "dungeon", tag, "vend", r.vend or 0)
     farmAdd(key, "dungeon", tag, "coin", r.coin or 0)
+    farmAdd(key, "dungeon", tag, "consumes", r.consumes or 0)
     farmAdd(key, "dungeon", tag, "sessions", 1)
     farmAdd(key, "dungeon", tag, "loots", r.loots or 0)
     farmAdd(key, "dungeon", tag, "skins", r.skins or 0)
@@ -866,6 +974,7 @@ end
 local function leaveInstance()
   inInstance = false
   stampInstance()
+  if track.runLeft then track.runLeft(me.runs[#me.runs]) end
   if ui.HidePrompt then ui.HidePrompt() end
   local skipped = openRun()
   if skipped and skipped.skip then
@@ -1366,6 +1475,9 @@ local function onLoot(msg)
     if p and msg:sub(1, #p) == p then kind = "create" end
   end
   if not kind then return end
+  -- items handed over at a mailbox, the auction house or in a trade are not loot
+  track.live()
+  if kind == "loot" and not inInstance and (state.mail or state.ah or state.trade) then return end
   local id = tonumber(msg:match("|Hitem:(%d+)"))
   if not id then return end
   local count = tonumber(msg:match("|h|rx(%d+)")) or 1
@@ -1415,7 +1527,192 @@ local function onLoot(msg)
   end
 end
 
+---------------------------------------------------------------------------
+-- Consumables used, for the "TGPH" row: gold per hour after what the farming cost you.
+-- Read from the bags: a potion, elixir, food, bandage or arrow whose count went down, and
+-- that was not sold, mailed, banked, auctioned or traded away. Each one costs what the
+-- same item would have counted for as loot, so a potion you loot and drink comes to zero.
+---------------------------------------------------------------------------
+do
+local bagPrev          -- bag contents at the last look (item id -> count); nil until the first
+local bagQuietUntil = 0   -- a window that moves items out of the bags was open until about now
+
+local function isConsumable(id)
+  local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+  local _, _, _, _, _, classID = safe(f, id)
+  return classID == 0 or classID == 6, classID   -- Consumable, Projectile (arrows and bullets)
+end
+
+local function movingItems()
+  return state.merchant or state.mail or state.ah or state.trade or state.bank
+end
+function track.bagsQuiet(seconds) bagQuietUntil = math.max(bagQuietUntil, now() + (seconds or 4)) end
+
+local function noteUsed(id, count, classID)
+  local value = (valueOf(id) or 0) * count
+  if classID ~= 6 then logEvent("use", id, count, value) end   -- not every arrow: that would be a line per shot
+  if value <= 0 then return end
+  local r = currentRun()
+  local s = me.session
+  if r and inInstance then
+    r.consumes = (r.consumes or 0) + value
+    r.used = r.used or {}
+    r.used[id] = (r.used[id] or 0) + count
+    if s then s.consumes = (s.consumes or 0) + value end
+  elseif me.world and me.world.running then
+    local w = me.world
+    w.consumes = (w.consumes or 0) + value
+    if w.farm then farmAdd(w.farm, "world", w.tag, "consumes", value) end
+  elseif s and s.lastLeave and (now() - s.lastLeave) <= sessionGap() then
+    -- between two runs of a farm: rebuffing and eating at the door belong to it
+    s.consumes = (s.consumes or 0) + value
+    local f = me.farms and me.lastFarm and me.farms[me.lastFarm]
+    if f then f.consumes = (f.consumes or 0) + value end
+  end
+end
+
+-- The bags changed: take the usual snapshot, then see what was used since the last look.
+function track.bagsChanged()
+  track.live()
+  snapBags()
+  local b = me.bags
+  if type(b) ~= "table" or type(b.items) ~= "table" or (b.total or 0) == 0 then return end   -- bags not readable right now
+  local prev = bagPrev
+  bagPrev = {}
+  for id, n in pairs(b.items) do bagPrev[id] = n end
+  if not prev or movingItems() or now() < bagQuietUntil then return end
+  for id, had in pairs(prev) do
+    local gone = had - (b.items[id] or 0)
+    if gone > 0 then
+      local yes, classID = isConsumable(id)
+      if yes then pcall(noteUsed, id, gone, classID) end
+    end
+  end
+end
+-- At login the bags are only looked at, never compared: what happened while logged out is not a cost.
+function track.syncBags()
+  bagPrev = nil
+  track.bagsQuiet(5)
+  track.bagsChanged()
+end
+end
+
+---------------------------------------------------------------------------
+-- Loot that comes by mail. A boss you kill and do not loot has its loot mailed to you by
+-- "Steamwheedle Lost and Found" (subject "Lost Item"). GoldSplit notices the unlooted kill,
+-- marks gold per hour as waiting for it, and counts the items when they leave the mailbox,
+-- whoever takes them out: the game's mail window, TradeSkillMaster or any other addon.
+-- The mail does not say which dungeon it is from, so it is credited to the farm whose
+-- bosses were left unlooted, else to the last farm. It never touches a run's splits.
+---------------------------------------------------------------------------
+do
+  -- A window the game has stopped interacting with is closed, whatever was (not) reported.
+  function track.live()
+    local P, T = C_PlayerInteractionManager, Enum and Enum.PlayerInteractionType
+    if not (P and P.IsInteractingWithNpcOfType and type(T) == "table") then return end
+    local function gone(kind)
+      if kind == nil then return false end
+      local ok, v = pcall(P.IsInteractingWithNpcOfType, kind)
+      return ok and v == false
+    end
+    if state.mail and gone(T.MailInfo) then state.mail = false end
+    if state.ah and gone(T.Auctioneer) then state.ah = false end
+    if state.bank and gone(T.Banker) then state.bank = false end
+    if state.merchant and gone(T.Merchant) then state.merchant = false end
+  end
+
+  -- Was the last boss of this run looted? Anything picked up since the kill counts as looted.
+  local function mark(r) return (r.loots or 0) + (r.items or 0) + (r.coin or 0) end
+  local function settle(r)
+    if not r or not r.killMark then return end
+    if mark(r) == r.killMark then
+      local u = me.unlooted or { n = 0, since = now() }
+      u.n, u.farm = u.n + 1, r.inst
+      me.unlooted = u
+      r.unlooted = (r.unlooted or 0) + 1
+    end
+    r.killMark = nil
+  end
+  function track.bossKilled()
+    local r = currentRun()
+    if not r then return end
+    settle(r)
+    r.killMark = mark(r)
+  end
+  function track.runLeft(r) pcall(settle, r) end
+  -- Bosses left unlooted whose mail has not been collected yet. Mail is kept for 30 days.
+  function track.unlooted()
+    local u = me and me.unlooted
+    if not u or (u.n or 0) <= 0 then return 0 end
+    if (now() - (u.since or 0)) > 30 * 86400 then me.unlooted = nil return 0 end
+    return u.n
+  end
+
+  local prev, prevTotal          -- item counts in Lost Item mails at the last look; nil until the mailbox is read
+  local batch = { n = 0, value = 0 }
+  local function lost(sender, subject)
+    if issecretvalue and (issecretvalue(sender) or issecretvalue(subject)) then return false end
+    return (type(sender) == "string" and sender:find("Lost and Found", 1, true) ~= nil) or subject == "Lost Item"
+  end
+  local function scan()
+    if not (GetInboxNumItems and GetInboxHeaderInfo and GetInboxItem) then return nil end
+    local shown, total = safe(GetInboxNumItems)
+    shown = tonumber(shown)
+    if not shown then return nil end
+    local items = {}
+    for i = 1, shown do
+      local _, _, sender, subject = safe(GetInboxHeaderInfo, i)
+      if lost(sender, subject) then
+        for j = 1, 16 do
+          local _, id, _, count = safe(GetInboxItem, i, j)
+          id = tonumber(id)
+          if id then items[id] = (items[id] or 0) + (tonumber(count) or 1) end
+        end
+      end
+    end
+    return items, tonumber(total) or shown
+  end
+  local function credit(id, count)
+    local value, sell, market, link = valueOf(id)
+    value, sell = value or 0, sell or 0
+    local u = me.unlooted
+    local key = (u and u.farm) or me.lastFarm
+    logEvent("lostmail", id, count, sell, market)
+    if key and me.farms and me.farms[key] then
+      local kind = me.farms[key].kind or "dungeon"
+      farmAdd(key, kind, nil, "value", value * count)
+      farmAdd(key, kind, nil, "vend", sell * count)
+      farmAdd(key, kind, nil, "mailed", value * count)
+      farmItems(key, kind, id, count, false)
+    end
+    local s = me.session
+    if s and (not key or s.inst == key) then addLoot(s, id, count, value, link) end
+    batch.n, batch.value, batch.farm = batch.n + count, batch.value + value * count, key
+    later("lostmail", 3, function()
+      me.unlooted = nil     -- the mail is in: gold per hour is whole again
+      say(string.format("Lost and Found: %d %s worth %s counted%s.", batch.n, batch.n == 1 and "item" or "items", coins(batch.value),
+        batch.farm and (" for " .. tostring(batch.farm)) or ""))
+      batch = { n = 0, value = 0 }
+      if ui.Refresh then ui.Refresh() end
+    end)
+  end
+  -- The inbox changed. An item that was in a Lost Item mail and no longer is, was collected.
+  function track.mailChanged()
+    local cur, total = scan()
+    if not cur then return end
+    if prev and total <= (prevTotal or total) then
+      for id, had in pairs(prev) do
+        local gone = had - (cur[id] or 0)
+        if gone > 0 then pcall(credit, id, gone) end
+      end
+    end
+    prev, prevTotal = cur, total
+  end
+  function track.mailReset() prev, prevTotal = nil, nil end
+end
+
 local function onMoney()
+  track.live()
   local m = GetMoney()
   local delta = m - (lastMoney or m)
   lastMoney = m
@@ -1567,7 +1864,7 @@ local function barButton(parent, kind)
   return b
 end
 
--- A plain tooltip on hover. Switched off with the "Tooltips" tick box in the setup window.
+-- A plain tooltip on hover. Switched off with the "Tooltips" tick box in the settings window.
 local function tip(frame, title, text)
   if not frame or not frame.SetScript then return end
   frame:SetScript("OnEnter", function(self)
@@ -1803,7 +2100,28 @@ local function buildWindow()
     value:SetPoint("LEFT", label, "RIGHT", 6, 0)
     value:SetJustifyH("RIGHT")
     value:SetWordWrap(false)
-    ui.rows[i] = { label = label, value = value }
+    -- A hover area over the row, switched on only while the row shows a warning. It hands
+    -- dragging and clicks on to the window, so the window behaves the same under it.
+    local hit = CreateFrame("Frame", nil, fr)
+    hit:SetPoint("TOPLEFT", fr, "TOPLEFT", 5, y)
+    hit:SetPoint("TOPRIGHT", fr, "TOPRIGHT", -8, y)
+    hit:SetHeight(ROW_H)
+    hit:EnableMouse(false)
+    hit:RegisterForDrag("LeftButton")
+    hit:SetScript("OnDragStart", function() local h = fr:GetScript("OnDragStart"); if h then h(fr) end end)
+    hit:SetScript("OnDragStop", function() local h = fr:GetScript("OnDragStop"); if h then h(fr) end end)
+    hit:SetScript("OnMouseUp", function(_, button) local h = fr:GetScript("OnMouseUp"); if h then h(fr, button) end end)
+    hit:SetScript("OnEnter", function(self)
+      if not GameTooltip or not self.warn or (opt and opt.tips == false) then return end
+      pcall(function()
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.warn[1], 1, 0.82, 0)
+        GameTooltip:AddLine(self.warn[2], 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+    end)
+    hit:SetScript("OnLeave", function() if GameTooltip then pcall(GameTooltip.Hide, GameTooltip) end end)
+    ui.rows[i] = { label = label, value = value, hit = hit }
   end
 
   -- The first button follows what is going on. In a dungeon it stops or starts tracking
@@ -1907,7 +2225,7 @@ local function buildWindow()
   gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
   gear:SetHighlightTexture("Interface\\Buttons\\UI-OptionsButton")
   gear:SetScript("OnClick", function() if openOptions then openOptions() end end)
-  tip(gear, "Setup", "Windows, speedrun splits, tracking and your farms.")
+  tip(gear, "Settings", "Windows, speedrun splits, tracking and your farms.")
 
   local grip = CreateFrame("Button", nil, fr)
   ui.grip = grip
@@ -1995,8 +2313,9 @@ function ui.Refresh()
     if not ok and db then db.lastError = { t = now(), where = "splits", err = tostring(err) } end
   end
   if not ui.frame then return end
-  if opt.hideAll or opt.shown == false then ui.frame:Hide() return end
-  if opt.onlyFarming and not farming() then ui.frame:Hide() return end
+  local sample = track.setupOpen()
+  if (opt.hideAll and not sample) or opt.shown == false then ui.frame:Hide() return end
+  if opt.onlyFarming and not farming() and not sample then ui.frame:Hide() return end
   if not ui.frame:IsShown() then ui.frame:Show() end
   if ui.sizing then return end
 
@@ -2006,9 +2325,18 @@ function ui.Refresh()
   local w = me.world
   local out = {}
   local show = opt.rows
+  -- Loot still in the mail: gold per hour is too low until it is collected. Said with a
+  -- small warning sign in front of the number and a tooltip on the row.
+  local waiting = track.unlooted()
+  if sample and not (inInstance and currentRun()) then waiting = (opt.lootFrom == "mail") and 2 or 0 end
+  local waitNote = waiting > 0 and { "Loot waiting in your mailbox",
+    string.format("%d %s not looted, so %s loot is not in this number yet. The game mails it to you as a Lost Item. GoldSplit counts it when you take it out of the mailbox, and gold per hour is right again from then.",
+      waiting, waiting == 1 and "boss was" or "bosses were", waiting == 1 and "its" or "their") } or nil
   local function add(key, label, value)
     if key and show[key] == false then return end
-    if #out < MAX_ROWS then out[#out + 1] = { label, value } end
+    local warn = waitNote and (key == "gph" or key == "tgph") and waitNote or nil
+    if warn then value = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14:0:0|t " .. tostring(value) end
+    if #out < MAX_ROWS then out[#out + 1] = { label, value, warn } end
   end
   do
     local open = openRun()
@@ -2034,7 +2362,31 @@ function ui.Refresh()
   end
   local downText = string.format("%s (%d%%)", clock(down), wall > 0 and math.floor(down / wall * 100 + 0.5) or 0)
 
-  if inInstance and r then
+  -- With loot coming by mail, gold per hour is the dungeon's average: everything collected
+  -- so far over all the time spent there. A single session is too low until the mail is in.
+  local gTotal, gWall, gCons = total, wall, (s and s.consumes) or 0
+  if opt.lootFrom == "mail" and haveSession then
+    local f = me.farms and me.farms[s.inst]
+    local secs = f and ((f.time or 0) + (f.down or 0)) or 0
+    if secs > 0 then gTotal, gWall, gCons = (f.value or 0) + (f.coin or 0), secs, f.consumes or 0 end
+  end
+
+  if sample and not (inInstance and r) then
+    -- the setup window is open: a made-up run, so every row you can switch on has something to show
+    local mail = opt.lootFrom == "mail"
+    ui.title:SetText("Dungeon #3")
+    add(nil, "Time:", clock(462))
+    add("boss", "Second Boss:", clock(48))
+    add("best", "Best:", clock(751))
+    add("gold", "Gold:", coins(41200))
+    add("items", "Items:", coins(mail and 0 or 187400))
+    add("gph", "GPH:", perHour(mail and 198000 or 228600, 462))
+    add("tgph", "TGPH:", perHour((mail and 198000 or 228600) - 14000, 462))
+    add("priciest", "Priciest:", coins(mail and 0 or 68000))
+    add("downtime", "Downtime:", "1:12 (7%)")
+    add("inst", "Instances:", "3/5 (41:10)")
+    add("goal", "Goal:", goalText() or "412g of 1000g")
+  elseif inInstance and r then
     local rec = recordsFor(r.inst)
     local fastest
     for _, b in pairs(rec.best) do
@@ -2049,7 +2401,8 @@ function ui.Refresh()
     add("best", "Best:", (route and route.pb and clock(route.pb.total)) or (fastest and clock(fastest)) or "-")
     add("gold", "Gold:", coins(r.coin))
     add("items", "Items:", coins(r.value))
-    add("gph", "GPH:", perHour(total, wall))
+    add("gph", "GPH:", perHour(gTotal, gWall))
+    add("tgph", "TGPH:", perHour(gTotal - gCons, gWall))
     add("priciest", "Priciest:", coins(r.priciest and r.priciest.value or 0))
     add("downtime", "Downtime:", downText)
     lootItems = r.loot
@@ -2063,6 +2416,7 @@ function ui.Refresh()
     add("gold", "Gold:", coins(w.coin))
     add("items", "Items:", coins(w.value))
     add("gph", "GPH:", perHour(wt, worldElapsed()))
+    add("tgph", "TGPH:", perHour(wt - (w.consumes or 0), worldElapsed()))
     add("priciest", "Priciest:", coins(w.priciest and w.priciest.value or 0))
     lootItems = w.items
   elseif between then
@@ -2071,7 +2425,8 @@ function ui.Refresh()
     add(nil, "At vendor:", clock(s.gapVendor or 0))
     add(nil, "Runs:", tostring(s.runs))
     add(nil, "Total:", coins(total))
-    add("gph", "GPH:", perHour(total, wall))
+    add("gph", "GPH:", perHour(gTotal, gWall))
+    add("tgph", "TGPH:", perHour(gTotal - gCons, gWall))
     add("priciest", "Priciest:", coins(s.priciest and s.priciest.value or 0))
     add("downtime", "Downtime:", downText)
     lootItems = s.items
@@ -2081,21 +2436,25 @@ function ui.Refresh()
     add("gold", "Gold:", coins(w and w.coin or 0))
     add("items", "Items:", coins(w and w.value or 0))
     add("gph", "GPH:", perHour(w and ((w.coin or 0) + (w.value or 0)) or 0, w and worldElapsed() or 0))
+    add("tgph", "TGPH:", perHour(w and ((w.coin or 0) + (w.value or 0) - (w.consumes or 0)) or 0, w and worldElapsed() or 0))
     add("priciest", "Priciest:", coins(w and w.priciest and w.priciest.value or 0))
     lootItems = w and w.items
   end
 
   -- rows that apply everywhere: instance entries this hour, and the gold goal
-  local entries, freeIn = instanceInfo()
-  if entries > 0 or inInstance then
-    add("inst", "Instances:", string.format("%d/5%s", entries, entries > 0 and (" (" .. clock(math.max(0, freeIn)) .. ")") or ""))
+  local entries, freeIn, exactCount = instanceInfo()
+  local sampled = sample and not (inInstance and r)
+  if not sampled and (entries > 0 or inInstance) then
+    -- "~" marks a count that was worked out from resets and timers, not read from instance ids
+    add("inst", "Instances:", string.format("%s%d/5%s", exactCount and "" or "~", entries, entries > 0 and (" (" .. clock(math.max(0, freeIn)) .. ")") or ""))
   end
   local gt = goalText()
-  if gt then add("goal", "Goal:", gt) end
+  if gt and not sampled then add("goal", "Goal:", gt) end
 
   if opt.details and haveSession then
     add(nil, "Session:", string.format("%s / %d runs", coins(total), s.runs))
     add(nil, "GPH in runs:", perHour(total, inRun))
+    if show.tgph then add(nil, "Consumes used:", coins(s.consumes or 0)) end
     add(nil, "Vendoring:", clock(vend))
     add(nil, "Other downtime:", clock(math.max(0, down - vend)))
   end
@@ -2104,6 +2463,8 @@ function ui.Refresh()
     local e = out[i]
     ui.rows[i].label:SetText(e and e[1] or "")
     ui.rows[i].value:SetText(e and e[2] or "")
+    local hit = ui.rows[i].hit
+    if hit then hit.warn = e and e[3] or nil; hit:EnableMouse(hit.warn and true or false) end
   end
   if ui.rowCount ~= #out then
     ui.rowCount = #out
@@ -2247,7 +2608,7 @@ local function buildMenu()
       function() opt.splitsLocked = not opt.splitsLocked end },
     { function() return ui.preview and "Stop preview" or "Preview" end,
       function() ui.SetPreview(not ui.preview) end },
-    { function() return "Setup..." end,
+    { function() return "Settings..." end,
       function() if openOptions then openOptions("show") end end },
     { function() return "Hide this window" end,
       function()
@@ -2499,7 +2860,8 @@ local function render(r, live, ownerName)
     first = math.max(1, math.min(#killed - 3, #rows - MAX_SPLIT_ROWS + 1))
   end
   local showGold = speedrun and opt.srGold ~= false
-  local infoRows = showGold and SR_INFO_ROWS or (SR_INFO_ROWS - 1)
+  local infoRows = (track.info("prev") and 1 or 0) + (track.info("bpt") and 1 or 0) + (track.info("sob") and 1 or 0)
+    + (track.info("pb") and 1 or 0) + (showGold and 1 or 0)
   local headH = speedrun and SR_HEAD_H or SPLIT_HEAD_H
   local rowsTop = headH + 4
   local timerTop = rowsTop + n * SPLIT_ROW_H + 2
@@ -2663,7 +3025,9 @@ local function render(r, live, ownerName)
     -- info rows
     local info = {}
     local prevSeg = lastName and segDeltas and segDeltas[lastName]
-    info[1] = { "Previous Segment", prevSeg and (((r.gold and r.gold[lastName]) and GOLD or (prevSeg <= 0 and GREEN or RED)) .. signed(prevSeg)) or (GREY .. "-") }
+    if track.info("prev") then
+      info[#info + 1] = { "Previous Segment", prevSeg and (((r.gold and r.gold[lastName]) and GOLD or (prevSeg <= 0 and GREEN or RED)) .. signed(prevSeg)) or (GREY .. "-") }
+    end
     local bpt
     if ref then
       local bc = bestCum(r.inst, ref.order)
@@ -2673,14 +3037,14 @@ local function render(r, live, ownerName)
         bpt = done + (bc[#ref.order] - doneBest)
       end
     end
-    info[2] = { "Best Possible Time", bpt and tenths(bpt) or (GREY .. "-") }
-    info[3] = { "Sum of Best", sob and tenths(sob) or (GREY .. "-") }
-    info[4] = { "Personal Best", (ref and ref.pb) and tenths(ref.pb.total) or (GREY .. "-") }
+    if track.info("bpt") then info[#info + 1] = { "Best Possible Time", bpt and tenths(bpt) or (GREY .. "-") } end
+    if track.info("sob") then info[#info + 1] = { "Sum of Best", sob and tenths(sob) or (GREY .. "-") } end
+    if track.info("pb") then info[#info + 1] = { "Personal Best", (ref and ref.pb) and tenths(ref.pb.total) or (GREY .. "-") } end
     if showGold then
       -- it is GoldSplit after all: what the run has made, and what that is per hour
       local made = (r.coin or 0) + (r.value or 0)
       local secs = r.goldSecs or (running and elapsed) or ((r.t1 or now()) - r.t0)
-      info[5] = { "Run Gold", coins(made) .. ((secs >= 60 and made > 0) and (GREY .. "  " .. gold(made / secs * 3600) .. "/h") or "") }
+      info[#info + 1] = { "Run Gold", coins(made) .. ((secs >= 60 and made > 0) and (GREY .. "  " .. gold(made / secs * 3600) .. "/h") or "") }
     end
     for i = 1, SR_INFO_ROWS do
       local row, e = sp.info[i], info[i]
@@ -2718,7 +3082,10 @@ function ui.RefreshSplits()
       ui.splits:Hide()
     end
   end
-  if not me or opt.hideAll or opt.splitsShown == false then return hide() end
+  local setup = track.setupOpen()
+  if ui.previewBySetup and not setup then ui.preview, ui.previewBySetup = nil, nil end
+  if setup and ui.preview then ui.previewTill = now() + 60 end
+  if not me or (opt.hideAll and not setup) or opt.splitsShown == false then return hide() end
   if ui.preview and now() > (ui.previewTill or 0) then
     ui.preview = nil
     if ui.SyncOptions then ui.SyncOptions() end
@@ -2751,7 +3118,7 @@ end
 -- Preview: the window filled with one of the player's own runs, halfway through, so it can
 -- be placed and sized outside a dungeon. Ends by itself after three minutes or when a real
 -- run starts.
-function ui.SetPreview(on, inst)
+function ui.SetPreview(on, inst, soft)
   if not on then
     ui.preview = nil
     ui.RefreshSplits()
@@ -2790,8 +3157,11 @@ function ui.SetPreview(on, inst)
     p.t0 = now() - 260
   end
   ui.preview, ui.previewTill = p, now() + 180
-  opt.splitsShown = true
-  opt.hideAll = nil
+  -- "soft": the setup window's own preview, which must not change what you have switched on
+  if not soft then
+    opt.splitsShown = true
+    opt.hideAll = nil
+  end
   ui.RefreshSplits()
 end
 
@@ -3038,7 +3408,8 @@ local function tabWindows(pg)
   c = optCard(pg, "Rows in the main window", X2, -272, CW, 176)
   local rowNames = { { "best", "Best time" }, { "gold", "Gold (coin)" }, { "items", "Items (loot value)" },
     { "gph", "Gold per hour" }, { "priciest", "Priciest drop" }, { "downtime", "Downtime" },
-    { "boss", "Boss fight timer" }, { "inst", "Instances this hour" }, { "goal", "Gold goal" } }
+    { "boss", "Boss fight timer" }, { "inst", "Instances this hour" }, { "goal", "Gold goal" },
+    { "tgph", "TGPH (after consumes)" } }
   for i, rn in ipairs(rowNames) do
     local col, line = (i - 1) % 2, math.floor((i - 1) / 2)
     optCheck(c, rn[2], 8 + col * 146, -28 - line * 22, function() return opt.rows[rn[1]] ~= false end,
@@ -3345,7 +3716,8 @@ local function tabHelp(pg)
   local c = optCard(pg, "Commands", X1, 0, FULL, 410)
   local cmds = {
     { "/gsplit", "status and the last error, if there was one" },
-    { "/gsplit setup", "open this window (also the gear button)" },
+    { "/gsplit options", "open this window (also the gear button)" },
+    { "/gsplit setup", "the first-time setup: what to show, your loot, the rows" },
     { "/gsplit toggle", "hide or show every window at once (also the addon button)" },
     { "/gsplit reset", "reset your instances (also the Reset button)" },
     { "/gsplit show, hide", "the main window" },
@@ -3502,7 +3874,7 @@ local function buildSetup()
   end)
   local title = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
   title:SetPoint("CENTER", bar, "CENTER", 0, 0)
-  title:SetText("GoldSplit setup")
+  title:SetText("GoldSplit settings")
   accentLine(bar)
   local close = barButton(bar, "close")
   close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -5, -5)
@@ -3562,6 +3934,7 @@ function handlers.PLAYER_LOGIN()
   if opt.lootShown == nil then opt.lootShown = true end
   opt.lootSide = opt.lootSide or "RIGHT"
   opt.rows = opt.rows or {}
+  if opt.rows.tgph == nil then opt.rows.tgph = false end   -- TGPH is something you switch on
   opt.width = opt.width or 220
   opt.scale = opt.scale or 1
   opt.alpha = opt.alpha or 0.7
@@ -3626,7 +3999,7 @@ function handlers.PLAYER_LOGIN()
   snapMoney("login")
   later("first", 4, function()
     -- every step on its own, so one that fails cannot stop the windows from being built
-    local steps = { snapGear, snapStats, snapProfessions, snapBags, readCooldowns, checkZone,
+    local steps = { snapGear, snapStats, snapProfessions, track.syncBags, readCooldowns, checkZone,
       buildWindow, ui.BuildOptions, ui.Refresh, function() ui.ApplyMinimapButton() end }
     -- versions before 1.1.1 logged every zone-in as a new instance: mark this hour's repeats
     table.insert(steps, 6, function()   -- before the zone check, which may log a new entry
@@ -3668,10 +4041,11 @@ function handlers.PLAYER_LOGIN()
   end)
   C_Timer.After(9, function()
     pcall(checkReminders, true)
+    pcall(track.setupDue)
     if updated then
-      say("Updated to v" .. VERSION .. ". The gear button or /gsplit setup opens the setup window. Right-click the splits window for its menu.")
+      say("Updated to v" .. VERSION .. ". The gear button or /gsplit options opens the settings, /gsplit setup the first-time setup. Right-click the splits window for its menu.")
     elseif not existing then
-      say("v" .. VERSION .. " is on. Walk into a dungeon and it asks whether to time the run. |cffffd100/gsplit setup|r has everything else.")
+      say("v" .. VERSION .. " is on. Walk into a dungeon and it asks whether to time the run. |cffffd100/gsplit options|r has everything else.")
     end
     if not db.priceHint and not priceSource() then
       db.priceHint = true
@@ -3685,10 +4059,10 @@ function handlers.PLAYER_LOGIN()
     pcall(creditWorld)
     -- at the 5-an-hour instance limit: say so once a slot is free again
     if ui.capped then
-      local n = instanceInfo()
+      local n, _, exact = instanceInfo()
       if n < 5 then
-        ui.capped = nil
-        if opt.capWarn ~= false and not inInstance then
+        ui.capped, ui.capSaid = nil, nil
+        if exact and opt.capWarn ~= false and not inInstance then
           pcall(announce, string.format("An instance slot is free again (%d of 5 used this hour).", n))
         end
       end
@@ -3718,7 +4092,27 @@ function handlers.PLAYER_LOGOUT()
   creditWorld()
 end
 
-function handlers.PLAYER_ENTERING_WORLD() later("zone", 1.5, checkZone) end
+-- A window that was opened is not always reported closed. On Forever the mailbox stays "open"
+-- after you walk away, and while it did, looted coin was filed as mail and left out of the run.
+-- So a window is also taken as closed when the game's newer "interaction ended" event says so,
+-- when a fight starts, and after a loading screen.
+function track.closeWindows(why)
+  local was = state.mail or state.ah or state.trade or state.bank or state.trainer or (why ~= "combat" and state.merchant)
+  state.mail, state.ah, state.trade, state.bank, state.trainer = false, false, false, false, false
+  if why ~= "combat" then state.merchant = false end
+  if was then track.bagsQuiet(2) end
+end
+function handlers.PLAYER_REGEN_DISABLED() track.closeWindows("combat") end
+function handlers.PLAYER_INTERACTION_MANAGER_FRAME_HIDE(kind)
+  local T = Enum and Enum.PlayerInteractionType
+  if type(T) ~= "table" or kind == nil then return end
+  if kind == T.MailInfo then state.mail = false; track.bagsQuiet()
+  elseif kind == T.Auctioneer then state.ah = false; track.bagsQuiet()
+  elseif kind == T.Banker then state.bank = false; track.bagsQuiet()
+  elseif kind == T.TradePartner then state.trade = false; track.bagsQuiet()
+  elseif kind == T.Trainer then state.trainer = false end
+end
+function handlers.PLAYER_ENTERING_WORLD() track.closeWindows("zone"); later("zone", 1.5, checkZone) end
 function handlers.ZONE_CHANGED_NEW_AREA() later("zone", 1.5, checkZone) end
 function handlers.PLAYER_MONEY() onMoney() end
 function handlers.CHAT_MSG_LOOT(msg)
@@ -3727,12 +4121,13 @@ function handlers.CHAT_MSG_LOOT(msg)
   if not ok and me then me.lootMissed = (me.lootMissed or 0) + 1 end
 end
 function handlers.PLAYER_EQUIPMENT_CHANGED() later("gear", 2, function() snapGear(); snapStats() end) end
-function handlers.BAG_UPDATE_DELAYED() later("bags", 2, snapBags) end
+function handlers.BAG_UPDATE_DELAYED() later("bags", 2, track.bagsChanged) end
 function handlers.BAG_UPDATE_COOLDOWN() later("cds", 1, readCooldowns) end
 function handlers.SKILL_LINES_CHANGED() later("prof", 2, snapProfessions) end
 function handlers.TRADE_SKILL_SHOW() later("recipes", 1, scanRecipes) end
 function handlers.TRADE_SKILL_LIST_UPDATE() later("recipes", 1, scanRecipes) end
-function handlers.BANKFRAME_OPENED() later("bank", 1, snapBank) end
+function handlers.BANKFRAME_OPENED() state.bank = true; later("bank", 1, snapBank) end
+function handlers.BANKFRAME_CLOSED() state.bank = false; track.bagsQuiet() end
 function handlers.PLAYERBANKSLOTS_CHANGED() later("bank", 1, snapBank) end
 function handlers.TRAINER_SHOW() state.trainer = true; later("trainer", 1, scanTrainer) end
 function handlers.TRAINER_UPDATE() later("trainer", 1, scanTrainer) end
@@ -3744,7 +4139,18 @@ function handlers.MERCHANT_SHOW()
 end
 
 -- every loot window is one corpse looted or one skin taken
+function handlers.PLAYER_TARGET_CHANGED() track.lookAt("target") end
+function handlers.UPDATE_MOUSEOVER_UNIT() track.lookAt("mouseover") end
+function handlers.NAME_PLATE_UNIT_ADDED(unit) if inInstance and type(unit) == "string" then track.lookAt(unit) end end
 function handlers.LOOT_OPENED()
+  -- the corpse being looted is a creature of this instance too
+  if inInstance and GetLootSourceInfo and GetNumLootItems then
+    local okN, slots = pcall(GetNumLootItems)
+    for slot = 1, (okN and tonumber(slots) or 0) do
+      local ok, guid = pcall(GetLootSourceInfo, slot)
+      if ok then pcall(track.noteGUID, guid) end
+    end
+  end
   local b, key, kind = activeBucket()
   if not b then return end
   b.loots = (b.loots or 0) + 1
@@ -3779,18 +4185,20 @@ function handlers.PLAYER_DEAD()
 end
 function handlers.MERCHANT_CLOSED()
   state.merchant = false
+  track.bagsQuiet()
   local s = me.session
   if merchantSince and s and s.lastLeave and not inInstance then
     s.gapVendor = (s.gapVendor or 0) + (now() - merchantSince)
   end
   merchantSince = nil
 end
-function handlers.MAIL_SHOW() state.mail = true end
-function handlers.MAIL_CLOSED() state.mail = false end
+function handlers.MAIL_SHOW() state.mail = true; track.mailReset() end
+function handlers.MAIL_CLOSED() state.mail = false; track.mailReset(); track.bagsQuiet() end
+function handlers.MAIL_INBOX_UPDATE() track.mailChanged() end
 function handlers.AUCTION_HOUSE_SHOW() state.ah = true end
-function handlers.AUCTION_HOUSE_CLOSED() state.ah = false end
+function handlers.AUCTION_HOUSE_CLOSED() state.ah = false; track.bagsQuiet() end
 function handlers.TRADE_SHOW() state.trade = true end
-function handlers.TRADE_CLOSED() state.trade = false end
+function handlers.TRADE_CLOSED() state.trade = false; track.bagsQuiet() end
 
 -- pull start, so a boss fight can be timed from pull to kill or wipe
 local pullAt = {}
@@ -3818,7 +4226,7 @@ function handlers.ENCOUNTER_END(id, name, _, _, success)
     end
   end
   -- the split and the fight time go to chat as one line
-  if won then bossDown(name, fight, bestFight) end
+  if won then pcall(track.bossKilled); bossDown(name, fight, bestFight) end
 end
 
 local resetPattern
@@ -3836,10 +4244,12 @@ local function noteReset(inst, silent)
   if last then last.resetAfter = now() end
   me.resets = nil
   -- the same count as the Instances row in the window
-  local n, freeIn = instanceInfo()
-  say(string.format("%s reset%s. Instances this hour: %d of 5%s.",
-    inst or (last and last.inst) or "Instances", silent and " (the game sent no message)" or "", n,
-    (n >= 5 and freeIn > 0) and (", next slot in " .. clock(freeIn)) or ""))
+  local n, freeIn, exact = instanceInfo()
+  local what = (inst or (last and last.inst) or "Instances") .. " reset" .. (silent and " (the game sent no message)" or "") .. "."
+  if exact then
+    what = what .. string.format(" Instances this hour: %d of 5%s.", n, (n >= 5 and freeIn > 0) and (", next slot in " .. clock(freeIn)) or "")
+  end
+  say(what)
 end
 
 -- The newest dungeon entry on the account that no reset has followed: the instance a reset
@@ -3890,13 +4300,13 @@ end
 -- The game refusing an entry: "You have entered too many instances recently."
 local function noteCapped()
   if db.capAt and (now() - db.capAt) < 20 then return end
-  local _, freeIn = instanceInfo()
+  local _, freeIn, exact = instanceInfo()
   db.capAt = now()
   -- treated as full until the next slot GoldSplit knows of frees; ten minutes if it knows none
   db.capUntil = now() + (freeIn > 0 and freeIn or 600)
   ui.capped = true
   say("|cffff5555The game says you are at the instance limit.|r " ..
-    (freeIn > 0 and ("By GoldSplit's count the next slot frees in " .. clock(freeIn) .. ".") or "GoldSplit cannot tell when the next slot frees."))
+    ((exact and freeIn > 0) and ("By GoldSplit's count the next slot frees in " .. clock(freeIn) .. ".") or "GoldSplit cannot tell when the next slot frees."))
   if ui.Refresh then ui.Refresh() end
 end
 
@@ -4187,12 +4597,427 @@ end   -- reports
 ---------------------------------------------------------------------------
 SLASH_GOLDSPLIT1 = "/gsplit"
 SLASH_GOLDSPLIT2 = "/goldsplit"
+---------------------------------------------------------------------------
+-- First-time setup: a window of its own, five screens. It opens at login until it is
+-- finished or dismissed, and /gsplit setup opens it again. Each step starts on what is
+-- set now, so clicking through changes nothing. While it is open both windows show a
+-- sample (see track.setupOpen), so every choice can be seen at once.
+---------------------------------------------------------------------------
+do
+  local W, H = 600, 470
+  local pages, repaint = { at = 1, foot = {} }, {}
+  local K = { views = { overview = "Gold window", speedrun = "Split timer", both = "Both" },
+    rows = { "best", "gold", "items", "gph", "tgph", "priciest", "downtime", "boss", "inst", "goal" },
+    steps = { "What to show", "Your loot", "Rows" } }
+
+  local function view()
+    if opt.shown == false and opt.splitsShown ~= false then return "speedrun" end
+    if opt.splitsShown == false then return "overview" end
+    return "both"
+  end
+  local function setView(v)
+    opt.hideAll = nil
+    if v == "overview" then opt.shown, opt.splitsShown = true, false
+    elseif v == "speedrun" then opt.shown, opt.splitsShown, opt.speedrun = false, true, true
+    else opt.shown, opt.splitsShown = true, true end
+  end
+
+  -- a choice was made: redraw both windows, every tick box, and this window
+  local function apply()
+    ui.rowCount = nil
+    if ui.frame and ui.Apply then pcall(ui.Apply) end
+    if ui.Refresh then ui.Refresh() end
+    if ui.RefreshSplits then ui.RefreshSplits() end
+    if ui.SyncOptions then ui.SyncOptions() end
+    for _, fn in ipairs(repaint) do pcall(fn) end
+  end
+
+  local function label(parent, font, text, x, y, width, r, g, b)
+    local fs = parent:CreateFontString(nil, "OVERLAY", font)
+    fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    fs:SetJustifyH("LEFT")
+    if width then
+      if fs.SetWidth then fs:SetWidth(width) end
+      if fs.SetWordWrap then fs:SetWordWrap(true) end
+    end
+    if r and fs.SetTextColor then fs:SetTextColor(r, g, b) end
+    fs:SetText(text)
+    return fs
+  end
+  -- a one-pixel frame around something; returns a function that colours it
+  local function border(f)
+    local t = {}
+    for i = 1, 4 do t[i] = f:CreateTexture(nil, "BORDER") end
+    t[1]:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0); t[1]:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0); t[1]:SetHeight(1)
+    t[2]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0); t[2]:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0); t[2]:SetHeight(1)
+    t[3]:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0); t[3]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0); t[3]:SetSize(1, 1)
+    t[4]:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0); t[4]:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0); t[4]:SetSize(1, 1)
+    return function(r, g, b, a) for i = 1, 4 do t[i]:SetColorTexture(r, g, b, a) end end
+  end
+  local function panel(parent, x, y, w, h)
+    local c = CreateFrame("Frame", nil, parent)
+    c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    c:SetSize(w, h)
+    fill(c, "BACKGROUND", 0, 0, 0, 0.45)
+    return c
+  end
+  -- a panel with a thin gold line and a title, and a tick box that redraws everything
+  local function titled(parent, title, x, y, w, h)
+    local c = panel(parent, x, y, w, h)
+    local line = c:CreateTexture(nil, "BORDER")
+    line:SetColorTexture(1, 0.82, 0, 0.7)
+    line:SetPoint("TOPLEFT", c, "TOPLEFT", 0, 0)
+    line:SetPoint("TOPRIGHT", c, "TOPRIGHT", 0, 0)
+    line:SetHeight(1)
+    label(c, "GameFontNormal", title, 10, -8)
+    return c
+  end
+  local function check(parent, text, x, y, get, set)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    cb:SetSize(24, 24)
+    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("LEFT", cb, "RIGHT", 2, 1)
+    fs:SetText(text)
+    cb.Label, cb.plain = fs, text
+    cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); apply() end)
+    repaint[#repaint + 1] = function() cb:SetChecked(get() and true or false) end
+    return cb
+  end
+  local function bigButton(parent, text, x, y, w, h, primary, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    b:SetSize(w, h)
+    if primary then
+      fill(b, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    else
+      fill(b, "BACKGROUND", 0.11, 0.11, 0.13, 1)
+      border(b)(0.26, 0.27, 0.30, 1)
+    end
+    fill(b, "HIGHLIGHT", 1, 1, 1, primary and 0.18 or 0.07)
+    local fs = b:CreateFontString(nil, "OVERLAY", primary and "GameFontNormalLarge" or "GameFontHighlight")
+    fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+    fs:SetText(primary and ("|cff1a1a1a" .. text .. "|r") or text)
+    b.Label, b.plain = fs, text
+    b:SetScript("OnClick", function() onClick() end)
+    return b
+  end
+  -- one answer to a question: an icon of the game's own, a title and a line or two
+  local function card(parent, x, y, w, h, icon, title, text, isOn, pick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    b:SetSize(w, h)
+    local bg = fill(b, "BACKGROUND", 0.11, 0.11, 0.13, 1)
+    fill(b, "HIGHLIGHT", 1, 1, 1, 0.05)
+    local edge = border(b)
+    local ic = b:CreateTexture(nil, "ARTWORK")
+    ic:SetSize(30, 30)
+    ic:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -12)
+    ic:SetTexture(icon)
+    if ic.SetTexCoord then ic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    local t = label(b, "GameFontNormalLarge", title, 12, -52)
+    label(b, "GameFontHighlightSmall", text, 12, -76, w - 24, 0.78, 0.78, 0.78)
+    b.Label, b.plain = t, title
+    b:SetScript("OnClick", function() pick(); apply() end)
+    repaint[#repaint + 1] = function()
+      local on = isOn()
+      b.on = on
+      bg:SetColorTexture(on and 0.17 or 0.11, on and 0.14 or 0.11, on and 0.06 or 0.13, 1)
+      edge(on and ACCENT[1] or 0.26, on and ACCENT[2] or 0.27, on and ACCENT[3] or 0.30, 1)
+      t:SetText((on and "|cffffd100" or "|cffe6e6e6") .. title .. "|r")
+    end
+    return b
+  end
+  local function stepper(parent, cur)
+    for i, name in ipairs(K.steps) do
+      local c = CreateFrame("Frame", nil, parent)
+      c:SetPoint("TOPLEFT", parent, "TOPLEFT", 20 + (i - 1) * 189, -14)
+      c:SetSize(182, 26)
+      fill(c, "BACKGROUND", i == cur and 0.17 or 0.05, i == cur and 0.14 or 0.05, i == cur and 0.06 or 0.06, 1)
+      if i == cur then border(c)(ACCENT[1], ACCENT[2], ACCENT[3], 1) end
+      local fs = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      fs:SetPoint("LEFT", c, "LEFT", 8, 0)
+      fs:SetText((i == cur and "|cffffd100" or (i < cur and "|cff40d973" or "|cff9a9a9a")) .. i .. "  " .. name .. "|r")
+      if i < cur then
+        local v = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        v:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+        repaint[#repaint + 1] = function()
+          v:SetText("|cff40d973" .. (i == 1 and K.views[view()] or (opt.lootFrom == "mail" and "By mail" or "From mobs")) .. "|r")
+        end
+      end
+    end
+  end
+  local function question(parent, text, sub)
+    label(parent, "GameFontNormalHuge", "|cfff0f0f0" .. text .. "|r", 20, -54)
+    label(parent, "GameFontHighlightSmall", sub, 20, -86, W - 40, 0.64, 0.64, 0.64)
+  end
+
+  local function close()
+    if ui.wizard then ui.wizard:Hide() end
+    if ui.Refresh then ui.Refresh() end
+    if ui.RefreshSplits then ui.RefreshSplits() end
+  end
+  local function flag(value, text)
+    db.welcome = value
+    close()
+    say(text)
+  end
+  local showPage
+
+  local builders = {}
+  builders[1] = function(p)
+    label(p, "GameFontNormalHuge", "|cffffd100Welcome to GoldSplit|r", 24, -26)
+    label(p, "GameFontHighlight", "Gold per hour for your farms, and a split timer for your dungeon runs. Three short questions set it up, and you watch the result in your windows as you answer.", 24, -60, W - 48)
+    local box = panel(p, 24, -112, W - 48, 82)
+    local lines = { { "Gold window", "What the run has made, your gold per hour, instances this hour." },
+      { "Split timer", "Every boss against your best run, speedrun style." },
+      { "Farms", "Every place you farm, ranked by your own gold per hour." } }
+    for i, l in ipairs(lines) do
+      label(box, "GameFontNormal", l[1], 12, -10 - (i - 1) * 22)
+      label(box, "GameFontHighlightSmall", l[2], 110, -11 - (i - 1) * 22, W - 48 - 122, 0.84, 0.84, 0.84)
+    end
+    bigButton(p, "Start setup  -  about a minute", 24, -208, W - 48, 36, true, function() showPage(2) end)
+    bigButton(p, "I am already set up", 24, -254, (W - 58) / 2, 28, false, function()
+      flag("done", "Setup marked as complete. /gsplit setup opens it whenever you want.")
+    end)
+    bigButton(p, "Don't show this again", 24 + (W - 58) / 2 + 10, -254, (W - 58) / 2, 28, false, function()
+      flag("never", "Setup will not open by itself again. /gsplit setup opens it whenever you want.")
+    end)
+    label(p, "GameFontHighlightSmall", "This window opens when you log in until you finish it or pick one of the two buttons above. Closing it with the X only puts it off until next time. /gsplit setup opens it whenever you want.", 24, -404, W - 48, 0.64, 0.64, 0.64)
+  end
+  builders[2] = function(p)
+    stepper(p, 1)
+    question(p, "What do you want to see?", "Pick what you came for. The other window is a click away later.")
+    local w = 180
+    card(p, 20, -116, w, 150, "Interface\\Icons\\INV_Misc_Coin_01", "Gold overview", "One small window: what the run has made and your gold per hour.",
+      function() return view() == "overview" end, function() setView("overview") end)
+    card(p, 20 + w + 10, -116, w, 150, "Interface\\Icons\\INV_Misc_PocketWatch_01", "Speedrun splits", "A timer with a split for every boss, against your best run.",
+      function() return view() == "speedrun" end, function() setView("speedrun") end)
+    card(p, 20 + (w + 10) * 2, -116, w, 150, "Interface\\Icons\\INV_Misc_Book_09", "Both", "The gold window and the split timer, side by side.",
+      function() return view() == "both" end, function() setView("both") end)
+    local hint = panel(p, 20, -280, W - 40, 30)
+    label(hint, "GameFontHighlightSmall", "Not sure? Take Both. You can hide either window from its own menu.", 10, -9, W - 60, 0.84, 0.84, 0.84)
+  end
+  builders[3] = function(p)
+    stepper(p, 2)
+    question(p, "Where does your loot come from?", "It decides how gold per hour is worked out.")
+    local w = 275
+    card(p, 20, -116, w, 160, "Interface\\Icons\\INV_Misc_Bag_08", "I loot the mobs", "You pick up what drops. Loot counts the moment it is in your bags, and gold per hour is live.",
+      function() return opt.lootFrom ~= "mail" end, function() opt.lootFrom = nil end)
+    card(p, 20 + w + 10, -116, w, 160, "Interface\\Icons\\INV_Letter_15", "It comes by mail", "You leave boss loot and collect the Lost Item mail later. Gold per hour is your average for the dungeon and catches up when you empty the mailbox.",
+      function() return opt.lootFrom == "mail" end, function() opt.lootFrom = "mail" end)
+    local hint = panel(p, 20, -290, W - 40, 42)
+    label(hint, "GameFontHighlightSmall", "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14:0:0|t  While loot is waiting in the mail, gold per hour carries this sign. See it in your gold window.", 10, -8, W - 60, 0.84, 0.84, 0.84)
+  end
+  builders[4] = function(p)
+    stepper(p, 3)
+    question(p, "Which rows do you want?", "Switch off what you never look at. A row leaves the window the moment you untick it.")
+    local c = titled(p, "Gold window", 20, -116, 275, 150)
+    local names = { best = "Best time", gold = "Gold", items = "Items", gph = "Gold per hour", tgph = "TGPH", priciest = "Priciest drop",
+      downtime = "Downtime", boss = "Boss timer", inst = "Instances", goal = "Gold goal" }
+    for i, key in ipairs(K.rows) do
+      local col, line = (i - 1) % 2, math.floor((i - 1) / 2)
+      check(c, names[key], 8 + col * 132, -28 - line * 22, function() return opt.rows[key] ~= false end, function(v) opt.rows[key] = v end)
+    end
+    c = titled(p, "Under the split timer", 305, -116, 275, 172)
+    check(c, "Speedrun look: big timer", 8, -28, function() return opt.speedrun and true or false end, function(v)
+      opt.speedrun = v
+    end)
+    local info = { { "prev", "Previous Segment" }, { "bpt", "Best Possible Time" }, { "sob", "Sum of Best" }, { "pb", "Personal Best" } }
+    for i, e in ipairs(info) do
+      check(c, e[2], 8, -28 - i * 22, function() return track.info(e[1]) end, function(v)
+        opt.srInfo = opt.srInfo or {}
+        opt.srInfo[e[1]] = v
+        if ui.RefreshSplits then ui.RefreshSplits() end
+      end)
+    end
+    check(c, "Run Gold", 8, -28 - 5 * 22, function() return opt.srGold ~= false end, function(v)
+      opt.srGold = v
+    end)
+    local hint = panel(p, 20, -300, W - 40, 44)
+    label(hint, "GameFontHighlightSmall", "TGPH is gold per hour after the potions, food and arrows you used. The rows under the timer belong to the speedrun look.", 10, -8, W - 60, 0.84, 0.84, 0.84)
+  end
+  builders[5] = function(p)
+    label(p, "GameFontNormalHuge", "|cff40d973You are set|r", 24, -26)
+    label(p, "GameFontHighlight", "Walk into a dungeon and GoldSplit asks whether to time the run. That is all it needs from you.", 24, -60, W - 48)
+    local c = titled(p, "What you chose", 24, -104, W - 48, 96)
+    local vals = {}
+    for i, name in ipairs({ "Windows", "Loot", "Rows" }) do
+      label(c, "GameFontHighlightSmall", name, 12, -30 - (i - 1) * 20, nil, 0.64, 0.64, 0.64)
+      vals[i] = label(c, "GameFontHighlight", "", 120, -30 - (i - 1) * 20, W - 48 - 132)
+    end
+    repaint[#repaint + 1] = function()
+      local v = view()
+      vals[1]:SetText(v == "both" and "Gold window and split timer" or (v == "overview" and "Gold window" or "Split timer"))
+      vals[2]:SetText(opt.lootFrom == "mail" and "By mail, counted when you collect it" or "From the mobs, counted as you pick it up")
+      local n = 0
+      for _, key in ipairs(K.rows) do if opt.rows[key] ~= false then n = n + 1 end end
+      local under = 0
+      for _, key in ipairs({ "prev", "bpt", "sob", "pb" }) do if track.info(key) then under = under + 1 end end
+      if opt.srGold ~= false then under = under + 1 end
+      vals[3]:SetText(n .. " in the gold window" .. (opt.speedrun and (", " .. under .. " under the timer") or ", a plain list of splits"))
+    end
+    c = titled(p, "Good to know", 24, -212, W - 48, 96)
+    local tips = { { "Move a window", "Drag it. Right-click the split timer for its menu." },
+      { "All settings", "The gear button on the gold window, or /gsplit options." },
+      { "This setup again", "Type /gsplit setup" } }
+    for i, tp in ipairs(tips) do
+      label(c, "GameFontHighlightSmall", tp[1], 12, -30 - (i - 1) * 20, nil, 0.64, 0.64, 0.64)
+      label(c, "GameFontHighlight", tp[2], 120, -30 - (i - 1) * 20, W - 48 - 132)
+    end
+  end
+
+  local function build()
+    if ui.wizard then return ui.wizard end
+    local w = CreateFrame("Frame", "GoldSplitWelcomeFrame", UIParent)
+    ui.wizard = w
+    w:SetSize(W, H + TITLE_H)
+    w:SetFrameStrata("DIALOG")
+    w:SetClampedToScreen(true)
+    w:SetMovable(true)
+    w:EnableMouse(true)
+    local s = db.wizardWindow
+    if s and s.point then
+      w:SetPoint(s.point, UIParent, s.rel or s.point, s.x or 0, s.y or 0)
+    else
+      w:SetPoint("CENTER", UIParent, "CENTER", -160, 30)
+    end
+    fill(w, "BACKGROUND", 0.04, 0.04, 0.05, 0.96)
+    local bar = CreateFrame("Frame", nil, w)
+    bar:SetPoint("TOPLEFT", w, "TOPLEFT", 0, 0)
+    bar:SetPoint("TOPRIGHT", w, "TOPRIGHT", 0, 0)
+    bar:SetHeight(TITLE_H)
+    fill(bar, "BACKGROUND", 0, 0, 0, 1)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", function() w:StartMoving() end)
+    bar:SetScript("OnDragStop", function()
+      w:StopMovingOrSizing()
+      local point, _, rel, x, y = w:GetPoint()
+      db.wizardWindow = { point = point, rel = rel, x = x, y = y }
+    end)
+    local title = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    title:SetPoint("LEFT", bar, "LEFT", 12, 0)
+    title:SetText("|cffffd100GoldSplit|r  |cff9a9a9asetup|r")
+    accentLine(bar)
+    local x = barButton(bar, "close")
+    x:SetPoint("TOPRIGHT", w, "TOPRIGHT", -5, -5)
+    x:SetScript("OnClick", close)   -- only puts it off: it opens again at the next login
+    w.Close = x
+    for i = 1, 5 do
+      local p = CreateFrame("Frame", nil, w)
+      p:SetPoint("TOPLEFT", w, "TOPLEFT", 0, -TITLE_H)
+      p:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, 0)
+      pages[i] = p
+      local ok, err = pcall(builders[i], p)
+      if not ok and db then db.lastError = { t = now(), where = "setup screen " .. i, err = tostring(err) } end
+      p:Hide()
+    end
+    -- one footer for every screen but the first
+    pages.foot.back = bigButton(w, "Back", 20, -(TITLE_H + H - 42), 90, 26, false, function() showPage(pages.at - 1) end)
+    pages.foot.next = bigButton(w, "Next", W - 130, -(TITLE_H + H - 42), 110, 26, true, function()
+      if pages.at >= 5 then
+        flag("done", "Setup finished. /gsplit setup runs it again, and the gear button has every setting.")
+      else
+        showPage(pages.at + 1)
+      end
+    end)
+    pages.foot.note = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pages.foot.note:SetPoint("BOTTOM", w, "BOTTOM", 0, 22)
+    if pages.foot.note.SetTextColor then pages.foot.note:SetTextColor(0.64, 0.64, 0.64) end
+    w:Hide()
+    return w
+  end
+
+  showPage = function(n)
+    build()
+    local page = math.max(1, math.min(5, tonumber(n) or 1))
+    pages.at = page
+    for i, p in ipairs(pages) do if i == page then p:Show() else p:Hide() end end
+    if page == 1 then
+      pages.foot.back:Hide(); pages.foot.next:Hide(); pages.foot.note:SetText("")
+    else
+      pages.foot.back:Show(); pages.foot.next:Show()
+      pages.foot.next.Label:SetText("|cff1a1a1a" .. (page == 5 and "Finish" or "Next") .. "|r")
+      pages.foot.next.plain = page == 5 and "Finish" or "Next"
+      pages.foot.note:SetText(page == 5 and "Finish marks setup as complete: it will not open by itself again" or ("Step " .. (page - 1) .. " of 3"))
+    end
+    ui.wizard.page = page
+    apply()
+  end
+
+  function track.openSetup(n)
+    if not me then return end
+    local w = build()
+    w:Show()
+    -- the split timer shows a run of yours (or a made-up one) while this is open, without
+    -- switching anything on that you had off
+    if ui.SetPreview and not ui.preview then
+      pcall(ui.SetPreview, true, nil, true)
+      ui.previewBySetup = true
+    end
+    showPage(n or 1)
+  end
+  function track.closeSetup() close() end
+  -- At login: open it unless it was finished or dismissed. Never in a fight or a dungeon.
+  function track.setupDue()
+    if db.welcome ~= nil then return end
+    local tries = 0
+    local function try()
+      if db.welcome ~= nil or track.setupOpen() then return end
+      local busy = inInstance or (InCombatLockdown and InCombatLockdown())
+      if not busy then track.openSetup(1) return end
+      tries = tries + 1
+      if tries < 30 and C_Timer and C_Timer.After then C_Timer.After(20, try) end
+    end
+    try()
+  end
+end
+
+-- /gsplit mailprobe, at an open mailbox: notes what the game reports about its "Lost Item"
+-- mails (sender, subject, attachments, text) in the saved file, so their handling can be built
+-- on what is really there. Other mail is counted and not looked at. Nothing is taken.
+function track.mailProbe()
+  if not (GetInboxNumItems and GetInboxHeaderInfo) then say("This client has no mailbox functions GoldSplit can read.") return end
+  local n = tonumber((safe(GetInboxNumItems))) or 0
+  local out = { at = now(), inbox = n, other = 0, mails = {} }
+  local function plainText(v)
+    if issecretvalue and issecretvalue(v) then return "<hidden by the game>" end
+    if type(v) == "string" or type(v) == "number" or type(v) == "boolean" then return v end
+    return nil
+  end
+  for i = 1, math.min(n, 50) do
+    local _, _, sender, subject, money, cod, daysLeft, itemCount, wasRead, wasReturned = safe(GetInboxHeaderInfo, i)
+    local sn, sj = plainText(sender), plainText(subject)
+    local lost = (type(sn) == "string" and sn:find("Lost and Found", 1, true)) or (type(sj) == "string" and sj:find("Lost Item", 1, true))
+    if not lost then
+      out.other = out.other + 1
+    else
+      local m = { i = i, sender = sn, subject = sj, money = plainText(money), cod = plainText(cod), days = plainText(daysLeft),
+        itemCount = plainText(itemCount), wasRead = plainText(wasRead), returned = plainText(wasReturned), items = {} }
+      for j = 1, 16 do
+        local name, itemID, _, count, quality = safe(GetInboxItem, i, j)
+        if name or itemID then
+          m.items[#m.items + 1] = { name = plainText(name), id = plainText(itemID), count = plainText(count), quality = plainText(quality),
+            link = plainText((safe(GetInboxItemLink, i, j))) }
+        end
+      end
+      if GetInboxText then m.text = plainText((safe(GetInboxText, i))) end
+      out.mails[#out.mails + 1] = m
+    end
+  end
+  db.mailProbe = out
+  say(string.format("Mail probe: %d mails in the inbox, %d of them Lost Item mails noted. /reload to save it.", n, #out.mails))
+end
+
 SlashCmdList["GOLDSPLIT"] = function(input)
   input = input or ""
   local cmd, rest = input:match("^(%S*)%s*(.-)$")
   cmd = (cmd or ""):lower()
   if not me then say("Not loaded yet.") return end
-  if cmd == "note" and rest ~= "" then
+  if cmd == "mailprobe" then
+    track.mailProbe()
+  elseif cmd == "note" and rest ~= "" then
     me.notes[#me.notes + 1] = { now(), rest }
     logEvent("note", rest)
     say("Noted.")
@@ -4264,7 +5089,9 @@ SlashCmdList["GOLDSPLIT"] = function(input)
     showWindow(true)
   elseif cmd == "hide" then
     showWindow(false)
-  elseif cmd == "options" or cmd == "config" or cmd == "opt" or cmd == "setup" then
+  elseif cmd == "setup" or cmd == "welcome" then
+    track.openSetup(1)
+  elseif cmd == "options" or cmd == "config" or cmd == "opt" or cmd == "settings" then
     openOptions((rest or ""):lower():find("bliz") and "blizzard" or "show")
   elseif cmd == "lock" then
     if (rest or ""):lower():find("split") then
@@ -4322,7 +5149,7 @@ SlashCmdList["GOLDSPLIT"] = function(input)
     if r then say("In " .. (r.inst or "?") .. " for " .. clock(now() - r.t0) .. ", coin " .. money(r.coin) .. ", loot " .. money(r.value) .. ".") end
     checkReminders(true)
     if db.lastError then say("Last error (" .. tostring(db.lastError.where) .. "): " .. tostring(db.lastError.err)) end
-    say("|cffffd100/gsplit setup|r opens the setup window, where every setting and command is listed.")
+    say("|cffffd100/gsplit options|r opens the settings, where every setting and command is listed. |cffffd100/gsplit setup|r runs the first-time setup.")
     say("Windows: toggle (all of them), show, hide, lock, lock splits, splits, speedrun, compare, preview, side. Reports: farms, drops <farm>, routes, runs, best, raid, goal <gold> <name>.")
     say("Other: ask, boss, track <item>, untrack <item>, note <text>, snap. Data is saved on /reload or logout.")
   end
@@ -4345,7 +5172,7 @@ function GoldSplit_OnAddonCompartmentEnter(_, button)
     GameTooltip:SetOwner(button, "ANCHOR_LEFT")
     GameTooltip:SetText("GoldSplit", 1, 0.82, 0)
     GameTooltip:AddLine("Left click: " .. (opt.hideAll and "show" or "hide") .. " all windows", 1, 1, 1)
-    GameTooltip:AddLine("Right click: setup", 1, 1, 1)
+    GameTooltip:AddLine("Right click: settings", 1, 1, 1)
     GameTooltip:Show()
   end)
 end

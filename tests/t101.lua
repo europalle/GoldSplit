@@ -9,7 +9,7 @@ local function resets() local n = 0 for _, e in ipairs(me().events) do if e[2] =
 for i = 1, 4 do HOOKS.ResetInstances(); advance(7) end
 check(resets() == 0, "reset command with no instance to reset counts nothing", resets())
 check(not chatHas(" reset"), "and says nothing in chat")
-enter(); advance(60); leave()
+IDS = true; enter(); advance(60); leave(); IDS = false
 -- a real reset: command, then the game's message
 HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3)
 check(resets() == 1, "a real reset counts once, not once for the command and once for the message", resets())

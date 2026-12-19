@@ -4,7 +4,7 @@ GoldSplitDB = { version = "1.0.1", tracked = { [15846] = "Salt Shaker" }, opt = 
 load_addon()
 local opt = GoldSplitDB.opt
 check(opt.export == true, "an older save keeps recording", tostring(opt.export))
-check(chatHas("Updated to v1%.1%."), "update line")
+check(chatHas("Updated to v1%.%d"), "update line")
 check(GoldSplitDB.tracked[15846] == "Salt Shaker", "its cooldown reminder is kept")
 check(me().gear ~= nil and me().stats ~= nil, "gear and stats recorded as before")
 CHAT = {}

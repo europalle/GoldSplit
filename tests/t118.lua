@@ -6,7 +6,7 @@ load_addon()
 GoldSplitDB.autoTrack.Maraudon = true
 local function instances()
   local fr = frame("GoldSplitFrame")
-  for i, fs in ipairs(fr.fs) do if strip(fs.text) == "Instances:" then return strip(fr.fs[i + 1].text) end end
+  for i, fs in ipairs(fr.fs) do if strip(fs.text) == "Instances:" then return (strip(fr.fs[i + 1].text):gsub("^~", "")) end end
 end
 local function resets() local n = 0 for _, e in ipairs(me().events) do if e[2] == "reset" then n = n + 1 end end return n end
 local function run(len) enter(); advance(len or 600); kill("A", 1); advance(5); leave() end
