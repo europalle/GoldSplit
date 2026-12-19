@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.11
+- Reset now always resets. The button and `/gsplit reset` send the reset straight to the
+  game, with no checks of GoldSplit's own. Before, GoldSplit decided for itself whether you
+  were inside a dungeon, noticed a zone change a second and a half late, and a click in
+  that gap was answered with "You are inside a dungeon" and did nothing.
+- When the game itself refuses a reset you asked for, GoldSplit says so in chat.
+- Leaving a dungeon no longer asks the game to stop sending the combat log. Forever blocks
+  that request too and counted it as an addon error each time.
+
 ## 1.1.9
 - GoldSplit no longer asks the game for the combat log when you enter a dungeon. Forever
   blocks that request and counted it as an addon error every time, which could lead to the

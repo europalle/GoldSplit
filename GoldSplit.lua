@@ -4,7 +4,7 @@
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.1.9"
+local VERSION = "1.1.11"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -866,7 +866,6 @@ end
 local function leaveInstance()
   inInstance = false
   stampInstance()
-  cleu:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
   if ui.HidePrompt then ui.HidePrompt() end
   local skipped = openRun()
   if skipped and skipped.skip then
@@ -1844,7 +1843,7 @@ local function buildWindow()
   end)
   reset:SetPoint("LEFT", ui.worldButton, "RIGHT", 4, 0)
   tip(ui.worldButton, "Start, Pause, Stop", "In a dungeon: Stop ends tracking of this run (click twice), Start tracks a run that was not tracked. Outside: starts and pauses the open-world stopwatch.")
-  tip(reset, "Reset instances", "Left click: reset all your instances, like the game's own option. You must be outside the dungeon and lead your group. Right click: clear this session's counters.")
+  tip(reset, "Reset instances", "Left click: reset all your instances, like the game's own option. The game refuses if you are inside or do not lead your group. Right click: clear this session's counters.")
 
   -- loot list
   local lf = CreateFrame("Frame", "GoldSplitLootFrame", fr)
@@ -2114,15 +2113,13 @@ function ui.Refresh()
 end
 
 -- Resets the player's instances. Only ever called from a click on the Reset button or
--- from /gsplit reset: GoldSplit never does it on its own.
+-- from /gsplit reset: GoldSplit never does it on its own. No checks of our own: the reset
+-- goes to the game first and the game decides. It refuses by itself, with its own message,
+-- when you are inside or do not lead your group.
 function ui.ResetInstances()
-  if inInstance then
-    say("You are inside a dungeon. Leave it first, or press Reset on the character that leads your group.")
-  elseif type(ResetInstances) ~= "function" then
-    say("This client does not let addons reset instances. Use the game's own option on your portrait.")
-  else
-    ResetInstances()
-  end
+  if ResetInstances then ResetInstances() end
+  -- bookkeeping only, after the reset has gone out: a zone change not noticed yet
+  if inInstance and not (IsInInstance()) then pcall(checkZone) end
 end
 
 -- Hides or shows every GoldSplit window at once. Each window's own Show setting is left
@@ -3875,7 +3872,7 @@ local function resetCommanded()
   local click = ui.resetClick
   if not (C_Timer and C_Timer.After) then return end
   C_Timer.After(2, function()
-    if not me or ui.resetClick ~= click or inInstance then return end
+    if not me or ui.resetClick ~= click or inInstance or (IsInInstance()) then return end
     if lastResetSeen >= click or (ui.resetFailed or 0) >= click then return end
     local e = unresetEntry()
     if e then noteReset(e[3], true) end
@@ -3910,7 +3907,15 @@ end
 function handlers.CHAT_MSG_SYSTEM(msg)
   if matches(msg, "TRANSFER_ABORT_TOO_MANY_INSTANCES") then noteCapped() return end
   for _, g in ipairs({ "INSTANCE_RESET_FAILED", "INSTANCE_RESET_FAILED_OFFLINE", "INSTANCE_RESET_FAILED_ZONING" }) do
-    if matches(msg, g) then ui.resetFailed = now() return end
+    if matches(msg, g) then
+      ui.resetFailed = now()
+      -- a refusal right after the button or /gsplit reset: say whose "no" it was
+      if ui.resetClick and (now() - ui.resetClick) <= 3 then
+        logEvent("resettry", "refused")
+        say("|cffff5555The game did not reset your instances.|r Its reason is in the line above.")
+      end
+      return
+    end
   end
   if not INSTANCE_RESET_SUCCESS then return end
   if not resetPattern then

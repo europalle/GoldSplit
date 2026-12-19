@@ -29,7 +29,7 @@ check(RESETS == 2 and (me().world.elapsed or 0) == 0, "right click clears the co
 enter(); advance(2)
 check(strip(start.Label.text) == "Stop", "in a tracked run the button reads Stop", strip(start.Label.text))
 reset.scripts.OnClick(reset, "LeftButton")
-check(RESETS == 2 and chatHas("You are inside a dungeon"), "Reset inside a dungeon explains itself and does nothing")
+check(RESETS == 3 and not chatHas("You are inside a dungeon"), "Reset inside a dungeon is sent to the game too: the game decides", RESETS)
 start.scripts.OnClick(start, "LeftButton")
 check(strip(start.Label.text) == "Sure?" and me().runs[#me().runs].skip == nil, "first click only asks", strip(start.Label.text))
 advance(6)
