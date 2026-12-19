@@ -31,8 +31,8 @@
 - New optional row: **TGPH**, gold per hour after the consumables you used. Potions,
   elixirs, food, bandages, arrows and bullets that leave your bags during a farm are
   counted at the same price as loot, so a potion you loot and drink comes to zero. Items
-  you sell, mail, bank, auction or trade away are not counted. Switch it on in setup under
-  "Rows in the main window". With "Session details" on there is a "Consumes used" row too.
+  you sell, mail, bank, auction or trade away are not counted. Switch it on in the
+  first-time setup, or in settings under "Rows in the main window". With "Session details" on there is a "Consumes used" row too.
 - Instances are now told apart by their own id. The game gives every copy of a dungeon an
   id, and it is part of the GUID of each creature inside. GoldSplit reads it from a mob you
   target, mouse over, see a nameplate of or loot. The same id is the same instance even if
