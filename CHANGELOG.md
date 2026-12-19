@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.4
+- The same addon as 1.2.3, released again under a plain version number. 1.2.3 went out
+  as a beta file and was not picked up as an update. Nothing in the addon changed.
+
 ## 1.2.3
 - **A first-time setup.** A window of its own asks three things: what you want to see (the
   gold window, the split timer, or both), where your loot comes from, and which rows to
