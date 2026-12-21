@@ -1,10 +1,11 @@
 -- GoldSplit: gold per hour and speedrun splits for dungeon farming, an open-world loot
 -- timer, farms ranked by the player's own numbers, and item cooldown reminders.
--- Read-only: it never clicks, casts, buys or sells anything.
+-- It never casts, buys or moves anything. Two things happen on a click of yours and
+-- never otherwise: Reset resets your instances, Sell sells dungeon loot at a vendor.
 -- Data is written to disk by the game on /reload or logout.
 
 local ADDON = ...
-local VERSION = "1.2.4"
+local VERSION = "1.3.0"
 local MAX_EVENTS = 6000
 local MAX_GOLDLOG = 800
 local RESUME_WINDOW = 600         -- seconds: a corpse run back inside this window continues the same run
@@ -623,8 +624,8 @@ end
 local function instanceInfo()
   local t = now()
   local n, soonest, cut, scan = 0, nil, t - 3600, t - 4 * 3600
-  -- exact: every entry that bears on the count carries the instance's own id (see below),
-  -- so "same instance or a new one" was read from the game and not worked out.
+  -- exact: every entry that bears on the count was marked "sure" when it was made (see
+  -- enterInstance): "same instance or a new one" followed from what the game said.
   local exact = true
   for _, c in pairs(db.chars) do
     local ev = c.events
@@ -633,7 +634,7 @@ local function instanceInfo()
       for i = #ev, 1, -1 do
         local e = ev[i]
         if type(e) ~= "table" or (e[1] or 0) < scan then break end
-        if e[2] == "enter" and not e[7] and ((e[6] or e[1]) > cut or (c == me and inInstance and newest)) then exact = false end
+        if e[2] == "enter" and e[7] ~= "sure" and ((e[6] or e[1]) > cut or (c == me and inInstance and newest)) then exact = false end
         if e[2] == "enter" and e[5] ~= "same" then
           -- still inside it: the newest entry of the character being played
           local inside = newest and c == me and inInstance
@@ -658,102 +659,30 @@ end
 local function stampInstance()
   local ev = me and me.events
   if type(ev) ~= "table" then return end
-  local r = me.runs and me.runs[#me.runs]
-  local uid = r and not r.t1 and r.uid or nil
-  local newest
   for i = #ev, math.max(1, #ev - 3000), -1 do
     local e = ev[i]
-    if type(e) == "table" and e[2] == "enter" and e[5] ~= "same" then
-      newest = newest or e
-      if not uid or e[7] == uid then e[6] = now() return end
-    end
+    if type(e) == "table" and e[2] == "enter" and e[5] ~= "same" then e[6] = now() return end
   end
-  if newest then newest[6] = now() end
 end
 
 ---------------------------------------------------------------------------
--- Which instance is this? The game gives every copy of a dungeon its own id, and that id
--- is part of the GUID of every creature inside it: Creature-0-server-map-ID-npc-spawn.
--- Reading it from a mob you target, mouse over, see a nameplate of or loot tells a new
--- instance from the one you were just in without guessing from resets and timers.
--- When the game will not show a GUID, nothing is learned and the old reasoning stands.
+-- Which instance is this? The game does not say. Nothing in a creature's GUID tells one
+-- copy of a dungeon from the next (versions 1.2.0 to 1.2.4 read it that way and were
+-- wrong), and inside a dungeon most GUIDs cannot be read at all. What the game does say is
+-- "<dungeon> has been reset." So an entry is marked "sure" when its answer follows from
+-- that: a new instance after a reset message that was read, or the first visit in hours;
+-- the same instance when you walk back in alone, soon, with no reset of any kind between.
+-- Everything else is worked out, counted the same way, and shown with a "~".
 ---------------------------------------------------------------------------
-do
-local function entryOf(r)
+-- Was a reset message read between two moments, on this character, for this dungeon?
+function track.resetSeen(a, b, inst)
   local ev = me.events
-  if type(ev) ~= "table" then return nil end
-  local fallback
-  for i = #ev, math.max(1, #ev - 3000), -1 do
+  for i = #ev, 1, -1 do
     local e = ev[i]
-    if type(e) == "table" and e[2] == "enter" and e[3] == r.inst then
-      if e[1] == r.t0 then return e end
-      fallback = fallback or e
-      if e[1] < r.t0 - 5 then break end
-    end
+    if type(e) ~= "table" or (e[1] or 0) < a then break end
+    if e[2] == "reset" and e[1] <= b and e[3] == inst and e[4] == "msg" then return true end
   end
-  return fallback
-end
-
-local function instanceKnown(r, uid)
-  r.uid = uid
-  local mine = entryOf(r)
-  if not mine then return end
-  mine[7] = uid
-  -- the same id as an earlier entry: the same instance, whatever the resets and timers said
-  local seen, prevHere
-  for _, c in pairs(db.chars) do
-    local ev = c.events
-    if type(ev) == "table" then
-      for i = #ev, math.max(1, #ev - 3000), -1 do
-        local e = ev[i]
-        if type(e) == "table" and (e[1] or 0) < now() - 6 * 3600 then break end
-        if type(e) == "table" and e[2] == "enter" and e ~= mine then
-          if e[7] == uid then seen = true end
-          if c == me and e[3] == r.inst and not prevHere then prevHere = e end
-        end
-      end
-    end
-  end
-  local was = mine[5]
-  if seen then
-    mine[5], r.same = "same", true
-  elseif prevHere and prevHere[7] then
-    -- the last entry here had a different id: a new instance, even if no reset was seen
-    mine[5], r.same = nil, nil
-  end
-  if mine[5] ~= was then logEvent("instid", r.inst, uid, mine[5] or "new") end
-  ui.capped = ((instanceInfo()) >= 5) or nil
-  if track.capCheck then track.capCheck() end
-  if ui.Refresh then ui.Refresh() end
-end
-
-function track.noteGUID(guid)
-  if not inInstance or not me then return end
-  local r = me.runs[#me.runs]
-  if not r or r.t1 or r.uidBad or not r.map then return end
-  if (r.uidLooks or 0) >= 12 then return end      -- enough looks: the id is settled
-  if issecretvalue and issecretvalue(guid) then return end
-  if type(guid) ~= "string" then return end
-  local kind, _, _, map, uid = strsplit("-", guid)
-  if (kind ~= "Creature" and kind ~= "Vehicle") or not uid or uid == "" then return end
-  if tonumber(map) ~= tonumber(r.map) then return end   -- a mob from outside the door
-  if not (IsInInstance()) then return end
-  r.uidLooks = (r.uidLooks or 0) + 1
-  if r.uid == uid then return end
-  if r.uid then
-    -- two ids inside one instance: the id is not what it is taken for here, so stop using it
-    r.uidBad, r.uid = true, nil
-    local e = entryOf(r)
-    if e then e[7] = nil end
-    return
-  end
-  instanceKnown(r, uid)
-end
-function track.lookAt(unit)
-  if not inInstance or not UnitGUID then return end
-  local ok, guid = pcall(UnitGUID, unit)
-  if ok then pcall(track.noteGUID, guid) end
-end
+  return false
 end
 
 -- Characters that can share gold and items with this one: the same realm (in Forever,
@@ -867,6 +796,22 @@ local function enterInstance(name, instType, mapID)
     loots = 0, skins = 0, deaths = 0, tag = tagNow(), same = same or nil }
   runClockStart(me.runs[#me.runs])
   logEvent("enter", name, mapID, same and "same" or nil)
+  do
+    local ev, sure = me.events, nil
+    if same then
+      -- in a group someone else can reset it, and the game does not always say so
+      sure = not (IsInGroup and IsInGroup())
+    else
+      local prev   -- this character's entry before this one, into this dungeon, in the last four hours
+      for i = #ev - 1, math.max(1, #ev - 3000), -1 do
+        local e = ev[i]
+        if type(e) ~= "table" or (e[1] or 0) < t - 4 * 3600 then break end
+        if e[2] == "enter" and e[3] == name then prev = e break end
+      end
+      sure = (not prev) or track.resetSeen(prev[1] + 1, t, name)
+    end
+    if sure and ev[#ev] and ev[#ev][2] == "enter" then ev[#ev][7] = "sure" end
+  end
   db.capAt, db.capUntil = nil, nil   -- the game let us in
   if #me.runs > 400 then table.remove(me.runs, 1) end
   track.capCheck()
@@ -1352,7 +1297,7 @@ local function bossDown(name, fight, bestFight)
       for i = #me.events, 1, -1 do
         local e = me.events[i]
         if type(e) ~= "table" or (e[1] or 0) < r.t0 then break end
-        if e[2] == "enter" and e[1] == r.t0 then e[5] = nil break end
+        if e[2] == "enter" and e[1] == r.t0 then e[5], e[7] = nil, "sure" break end   -- proven by the boss
       end
     end
   end
@@ -1513,6 +1458,7 @@ local function onLoot(msg)
     r.loot = r.loot or {}
     r.loot[id] = (r.loot[id] or 0) + count
     r.last = now()
+    track.gotLoot(id, count)
     local s = me.session
     if s then addLoot(s, id, count, value, link) end
   elseif me.world and me.world.running then
@@ -1678,6 +1624,7 @@ do
     local u = me.unlooted
     local key = (u and u.farm) or me.lastFarm
     logEvent("lostmail", id, count, sell, market)
+    track.gotLoot(id, count)
     if key and me.farms and me.farms[key] then
       local kind = me.farms[key].kind or "dungeon"
       farmAdd(key, kind, nil, "value", value * count)
@@ -2445,7 +2392,7 @@ function ui.Refresh()
   local entries, freeIn, exactCount = instanceInfo()
   local sampled = sample and not (inInstance and r)
   if not sampled and (entries > 0 or inInstance) then
-    -- "~" marks a count that was worked out from resets and timers, not read from instance ids
+    -- "~" marks a count that was partly worked out, not all of it from what the game said
     add("inst", "Instances:", string.format("%s%d/5%s", exactCount and "" or "~", entries, entries > 0 and (" (" .. clock(math.max(0, freeIn)) .. ")") or ""))
   end
   local gt = goalText()
@@ -3710,14 +3657,46 @@ local function tabFarms(pg)
 end
 
 ---------------------------------------------------------------------------
--- Tab 5: Help. The slash commands in one place.
+-- Tab 5: Selling. The offer at a vendor to sell what the dungeon runs dropped.
+---------------------------------------------------------------------------
+local function tabSelling(pg)
+  local c = optCard(pg, "Dungeon loot at a vendor", X1, 0, FULL, 196)
+  optCheck(c, "Offer to sell my dungeon loot when I open a vendor", 8, -28, function() return track.sellOn() end, function(v) opt.sell = v end)
+  optNote(c, "GoldSplit lists what it would sell and waits for your click on Sell. Nothing is sold without it.", 36, -54, FULL - 60)
+  optSlider(c, "Sell items up to", 12, -88, 0, 4, 1, function(v) return track.sellQuality(v) end,
+    function() return track.sellMax() end, function(v) opt.sellMax = v end)
+  optCheck(c, "Keep what the auction house pays more for", 8, -132, function() return opt.sellKeepAH ~= false end, function(v) opt.sellKeepAH = v end)
+  local src = optNote(c, "", 36, -158, FULL - 60)
+  syncers[#syncers + 1] = function()
+    src:SetText(ui.report.prices() and "Prices come from the same addon as your gold per hour."
+      or "No price addon is installed, so green and better items that can be traded are kept too.")
+  end
+
+  c = optCard(pg, "Never sold", X1, -206, FULL, 150)
+  optNote(c, "Potions, food and arrows. Anything you did not pick up in a tracked dungeon run. A stack that holds more than your runs gave you. Items with no vendor price.", 12, -30, FULL - 24)
+  local kept = optLine(c, 12, -76, FULL - 24)
+  optNote(c, "Click an item in the sell window to keep it, now and next time.", 12, -96, FULL - 24)
+  optButton(c, "Offer my kept items again", 220, 12, -118, function()
+    db.sellKeep = nil
+    ui.SyncOptions()
+  end)
+  syncers[#syncers + 1] = function()
+    local n = track.sellKept()
+    kept:SetText(n == 0 and "You have not marked any item to keep." or string.format("%d %s marked to keep.", n, n == 1 and "item is" or "items are"))
+  end
+  optNote(pg, "/gsplit sell opens the offer at a vendor, also when the tick box above is off.", X1, -366, FULL)
+end
+
+---------------------------------------------------------------------------
+-- Tab 6: Help. The slash commands in one place.
 ---------------------------------------------------------------------------
 local function tabHelp(pg)
-  local c = optCard(pg, "Commands", X1, 0, FULL, 410)
+  local c = optCard(pg, "Commands", X1, 0, FULL, 400)
   local cmds = {
     { "/gsplit", "status and the last error, if there was one" },
     { "/gsplit options", "open this window (also the gear button)" },
-    { "/gsplit setup", "the first-time setup: what to show, your loot, the rows" },
+    { "/gsplit setup", "the first-time setup: windows, loot, rows, selling" },
+    { "/gsplit sell", "at a vendor: offer to sell your dungeon loot" },
     { "/gsplit toggle", "hide or show every window at once (also the addon button)" },
     { "/gsplit reset", "reset your instances (also the Reset button)" },
     { "/gsplit show, hide", "the main window" },
@@ -3736,13 +3715,13 @@ local function tabHelp(pg)
   }
   for i, e in ipairs(cmds) do
     local k = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    k:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -10 - i * 22)
+    k:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -10 - i * 20)
     k:SetText("|cffffd100" .. e[1] .. "|r")
     local d = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    d:SetPoint("TOPLEFT", c, "TOPLEFT", 230, -10 - i * 22)
+    d:SetPoint("TOPLEFT", c, "TOPLEFT", 230, -10 - i * 20)
     d:SetText(e[2])
   end
-  optNote(pg, "Right-click the splits window for a quick menu. GoldSplit never buys, sells, moves or casts anything, and it only resets your instances when you click Reset. Data is saved on /reload or logout.", X1, -418, FULL)
+  optNote(pg, "Right-click the splits window for a quick menu. GoldSplit never buys, moves or casts anything. It sells loot only when you click Sell at a vendor, and it only resets your instances when you click Reset. Data is saved on /reload or logout.", X1, -408, FULL)
 end
 
 -- The page itself is one frame. It is shown inside GoldSplit's own setup window, and
@@ -3772,9 +3751,9 @@ local function buildContent()
   end
 
   -- tabs
-  local TAB_W, TAB_GAP, TOP = 118, 4, -72
-  local tabNames = { "Windows", "Speedrun", "Tracking", "Farms", "Help" }
-  local builders = { tabWindows, tabSpeedrun, tabTracking, tabFarms, tabHelp }
+  local TAB_W, TAB_GAP, TOP = 97, 4, -72
+  local tabNames = { "Windows", "Speedrun", "Tracking", "Farms", "Selling", "Help" }
+  local builders = { tabWindows, tabSpeedrun, tabTracking, tabFarms, tabSelling, tabHelp }
   local pages, tabs = {}, {}
   local function showTab(i)
     if type(i) ~= "number" or not pages[i] then i = 1 end
@@ -3989,6 +3968,7 @@ function handlers.PLAYER_LOGIN()
   me.cooldowns = me.cooldowns or {}
   me.notes = me.notes or {}
   me.records = me.records or {}
+  if me.unsold == nil then pcall(track.seedUnsold) end
   pcall(migrateRoutes)
   if me.world and me.world.running then
     -- the stopwatch does not run while logged out
@@ -4136,21 +4116,11 @@ function handlers.MERCHANT_SHOW()
   state.merchant = true
   merchantSince = now()
   merchantRepair = tonumber((safe(GetRepairAllCost))) or 0
+  later("sell", 0.3, track.sellOffer)
 end
 
 -- every loot window is one corpse looted or one skin taken
-function handlers.PLAYER_TARGET_CHANGED() track.lookAt("target") end
-function handlers.UPDATE_MOUSEOVER_UNIT() track.lookAt("mouseover") end
-function handlers.NAME_PLATE_UNIT_ADDED(unit) if inInstance and type(unit) == "string" then track.lookAt(unit) end end
 function handlers.LOOT_OPENED()
-  -- the corpse being looted is a creature of this instance too
-  if inInstance and GetLootSourceInfo and GetNumLootItems then
-    local okN, slots = pcall(GetNumLootItems)
-    for slot = 1, (okN and tonumber(slots) or 0) do
-      local ok, guid = pcall(GetLootSourceInfo, slot)
-      if ok then pcall(track.noteGUID, guid) end
-    end
-  end
   local b, key, kind = activeBucket()
   if not b then return end
   b.loots = (b.loots or 0) + 1
@@ -4185,6 +4155,7 @@ function handlers.PLAYER_DEAD()
 end
 function handlers.MERCHANT_CLOSED()
   state.merchant = false
+  track.sellClose()
   track.bagsQuiet()
   local s = me.session
   if merchantSince and s and s.lastLeave and not inInstance then
@@ -4240,7 +4211,8 @@ local function noteReset(inst, silent)
   if now() - lastResetSeen < 5 then return end
   lastResetSeen = now()
   local last = me.runs[#me.runs]
-  logEvent("reset", inst or (last and last.inst) or "?")
+  -- "msg": the game's own reset line was read, and it named the dungeon
+  logEvent("reset", inst or (last and last.inst) or "?", (inst and not silent) and "msg" or nil)
   if last then last.resetAfter = now() end
   me.resets = nil
   -- the same count as the Instances row in the window
@@ -4598,7 +4570,7 @@ end   -- reports
 SLASH_GOLDSPLIT1 = "/gsplit"
 SLASH_GOLDSPLIT2 = "/goldsplit"
 ---------------------------------------------------------------------------
--- First-time setup: a window of its own, five screens. It opens at login until it is
+-- First-time setup: a window of its own, six screens. It opens at login until it is
 -- finished or dismissed, and /gsplit setup opens it again. Each step starts on what is
 -- set now, so clicking through changes nothing. While it is open both windows show a
 -- sample (see track.setupOpen), so every choice can be seen at once.
@@ -4608,7 +4580,8 @@ do
   local pages, repaint = { at = 1, foot = {} }, {}
   local K = { views = { overview = "Gold window", speedrun = "Split timer", both = "Both" },
     rows = { "best", "gold", "items", "gph", "tgph", "priciest", "downtime", "boss", "inst", "goal" },
-    steps = { "What to show", "Your loot", "Rows" } }
+    steps = { "Windows", "Loot", "Rows", "Selling" }, short = { overview = "Gold", speedrun = "Timer", both = "Both" } }
+  local LAST = #K.steps + 2   -- the welcome screen, one screen a step, the summary
 
   local function view()
     if opt.shown == false and opt.splitsShown ~= false then return "speedrun" end
@@ -4728,11 +4701,32 @@ do
     end
     return b
   end
+  -- one of a row of small choices; lit while isOn() says so
+  local function pill(parent, text, x, y, w, isOn, pick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    b:SetSize(w, 22)
+    local bg = fill(b, "BACKGROUND", 0.11, 0.11, 0.13, 1)
+    fill(b, "HIGHLIGHT", 1, 1, 1, 0.07)
+    local edge = border(b)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+    fs:SetText(text)
+    b.Label, b.plain = fs, (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    b:SetScript("OnClick", function() pick(); apply() end)
+    repaint[#repaint + 1] = function()
+      local on = isOn()
+      b.on = on
+      bg:SetColorTexture(on and 0.17 or 0.11, on and 0.14 or 0.11, on and 0.06 or 0.13, 1)
+      edge(on and ACCENT[1] or 0.26, on and ACCENT[2] or 0.27, on and ACCENT[3] or 0.30, 1)
+    end
+    return b
+  end
   local function stepper(parent, cur)
     for i, name in ipairs(K.steps) do
       local c = CreateFrame("Frame", nil, parent)
-      c:SetPoint("TOPLEFT", parent, "TOPLEFT", 20 + (i - 1) * 189, -14)
-      c:SetSize(182, 26)
+      c:SetPoint("TOPLEFT", parent, "TOPLEFT", 20 + (i - 1) * 142, -14)
+      c:SetSize(134, 26)
       fill(c, "BACKGROUND", i == cur and 0.17 or 0.05, i == cur and 0.14 or 0.05, i == cur and 0.06 or 0.06, 1)
       if i == cur then border(c)(ACCENT[1], ACCENT[2], ACCENT[3], 1) end
       local fs = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -4742,7 +4736,17 @@ do
         local v = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         v:SetPoint("RIGHT", c, "RIGHT", -8, 0)
         repaint[#repaint + 1] = function()
-          v:SetText("|cff40d973" .. (i == 1 and K.views[view()] or (opt.lootFrom == "mail" and "By mail" or "From mobs")) .. "|r")
+          local text
+          if i == 1 then
+            text = K.short[view()]
+          elseif i == 2 then
+            text = opt.lootFrom == "mail" and "By mail" or "From mobs"
+          else
+            local n = 0
+            for _, key in ipairs(K.rows) do if opt.rows[key] ~= false then n = n + 1 end end
+            text = n .. " rows"
+          end
+          v:SetText("|cff40d973" .. text .. "|r")
         end
       end
     end
@@ -4767,7 +4771,7 @@ do
   local builders = {}
   builders[1] = function(p)
     label(p, "GameFontNormalHuge", "|cffffd100Welcome to GoldSplit|r", 24, -26)
-    label(p, "GameFontHighlight", "Gold per hour for your farms, and a split timer for your dungeon runs. Three short questions set it up, and you watch the result in your windows as you answer.", 24, -60, W - 48)
+    label(p, "GameFontHighlight", "Gold per hour for your farms, and a split timer for your dungeon runs. Four short questions set it up, and you watch the result in your windows as you answer.", 24, -60, W - 48)
     local box = panel(p, 24, -112, W - 48, 82)
     local lines = { { "Gold window", "What the run has made, your gold per hour, instances this hour." },
       { "Split timer", "Every boss against your best run, speedrun style." },
@@ -4838,11 +4842,29 @@ do
     label(hint, "GameFontHighlightSmall", "TGPH is gold per hour after the potions, food and arrows you used. The rows under the timer belong to the speedrun look.", 10, -8, W - 60, 0.84, 0.84, 0.84)
   end
   builders[5] = function(p)
+    stepper(p, 4)
+    question(p, "Sell your dungeon loot at a vendor?", "GoldSplit knows what you picked up in your runs. It always asks first: nothing is sold without your click.")
+    local w = 275
+    card(p, 20, -116, w, 124, "Interface\\Icons\\INV_Misc_Coin_02", "Yes, offer it", "Open a vendor after a run and GoldSplit lists your loot with a Sell button. One click for the lot.",
+      function() return track.sellOn() end, function() opt.sell = nil end)
+    card(p, 20 + w + 10, -116, w, 124, "Interface\\Icons\\INV_Misc_Bag_10", "No, I sell it myself", "GoldSplit stays out of your bags. /gsplit sell still opens the offer when you want it.",
+      function() return not track.sellOn() end, function() opt.sell = false end)
+    local c = titled(p, "What it may sell", 20, -250, W - 40, 92)
+    label(c, "GameFontHighlight", "Up to", 12, -35)
+    local quality = { [0] = "|cff9d9d9dGrey|r", "|cffffffffWhite|r", "|cff1eff00Green|r", "|cff0070ddBlue|r", "|cffa335eePurple|r" }
+    for q = 0, 4 do
+      pill(c, quality[q], 62 + q * 98, -30, 94, function() return q <= track.sellMax() end, function() opt.sellMax = q end)
+    end
+    check(c, "Keep what the auction house pays more for", 8, -60, function() return opt.sellKeepAH ~= false end, function(v) opt.sellKeepAH = v end)
+    local hint = panel(p, 20, -352, W - 40, 44)
+    label(hint, "GameFontHighlightSmall", "Never sold: potions, food, arrows, and anything you did not loot in a tracked run. Click an item in the sell window to keep it.", 10, -8, W - 60, 0.84, 0.84, 0.84)
+  end
+  builders[6] = function(p)
     label(p, "GameFontNormalHuge", "|cff40d973You are set|r", 24, -26)
     label(p, "GameFontHighlight", "Walk into a dungeon and GoldSplit asks whether to time the run. That is all it needs from you.", 24, -60, W - 48)
-    local c = titled(p, "What you chose", 24, -104, W - 48, 96)
+    local c = titled(p, "What you chose", 24, -104, W - 48, 116)
     local vals = {}
-    for i, name in ipairs({ "Windows", "Loot", "Rows" }) do
+    for i, name in ipairs({ "Windows", "Loot", "Rows", "Selling" }) do
       label(c, "GameFontHighlightSmall", name, 12, -30 - (i - 1) * 20, nil, 0.64, 0.64, 0.64)
       vals[i] = label(c, "GameFontHighlight", "", 120, -30 - (i - 1) * 20, W - 48 - 132)
     end
@@ -4856,8 +4878,9 @@ do
       for _, key in ipairs({ "prev", "bpt", "sob", "pb" }) do if track.info(key) then under = under + 1 end end
       if opt.srGold ~= false then under = under + 1 end
       vals[3]:SetText(n .. " in the gold window" .. (opt.speedrun and (", " .. under .. " under the timer") or ", a plain list of splits"))
+      vals[4]:SetText(track.sellOn() and ("Asks at a vendor, up to " .. track.sellQuality(nil, true) .. " items") or "Off. /gsplit sell when you want it")
     end
-    c = titled(p, "Good to know", 24, -212, W - 48, 96)
+    c = titled(p, "Good to know", 24, -232, W - 48, 96)
     local tips = { { "Move a window", "Drag it. Right-click the split timer for its menu." },
       { "All settings", "The gear button on the gold window, or /gsplit options." },
       { "This setup again", "Type /gsplit setup" } }
@@ -4904,7 +4927,7 @@ do
     x:SetPoint("TOPRIGHT", w, "TOPRIGHT", -5, -5)
     x:SetScript("OnClick", close)   -- only puts it off: it opens again at the next login
     w.Close = x
-    for i = 1, 5 do
+    for i = 1, LAST do
       local p = CreateFrame("Frame", nil, w)
       p:SetPoint("TOPLEFT", w, "TOPLEFT", 0, -TITLE_H)
       p:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, 0)
@@ -4916,7 +4939,7 @@ do
     -- one footer for every screen but the first
     pages.foot.back = bigButton(w, "Back", 20, -(TITLE_H + H - 42), 90, 26, false, function() showPage(pages.at - 1) end)
     pages.foot.next = bigButton(w, "Next", W - 130, -(TITLE_H + H - 42), 110, 26, true, function()
-      if pages.at >= 5 then
+      if pages.at >= LAST then
         flag("done", "Setup finished. /gsplit setup runs it again, and the gear button has every setting.")
       else
         showPage(pages.at + 1)
@@ -4931,16 +4954,16 @@ do
 
   showPage = function(n)
     build()
-    local page = math.max(1, math.min(5, tonumber(n) or 1))
+    local page = math.max(1, math.min(LAST, tonumber(n) or 1))
     pages.at = page
     for i, p in ipairs(pages) do if i == page then p:Show() else p:Hide() end end
     if page == 1 then
       pages.foot.back:Hide(); pages.foot.next:Hide(); pages.foot.note:SetText("")
     else
       pages.foot.back:Show(); pages.foot.next:Show()
-      pages.foot.next.Label:SetText("|cff1a1a1a" .. (page == 5 and "Finish" or "Next") .. "|r")
-      pages.foot.next.plain = page == 5 and "Finish" or "Next"
-      pages.foot.note:SetText(page == 5 and "Finish marks setup as complete: it will not open by itself again" or ("Step " .. (page - 1) .. " of 3"))
+      pages.foot.next.Label:SetText("|cff1a1a1a" .. (page == LAST and "Finish" or "Next") .. "|r")
+      pages.foot.next.plain = page == LAST and "Finish" or "Next"
+      pages.foot.note:SetText(page == LAST and "Finish marks setup as complete: it will not open by itself again" or ("Step " .. (page - 1) .. " of " .. #K.steps))
     end
     ui.wizard.page = page
     apply()
@@ -4971,6 +4994,372 @@ do
       if tries < 30 and C_Timer and C_Timer.After then C_Timer.After(20, try) end
     end
     try()
+  end
+end
+
+---------------------------------------------------------------------------
+-- Selling dungeon loot. What was picked up in tracked runs is remembered per character
+-- (me.unsold: item id -> count). At a vendor GoldSplit lists what it would sell and waits
+-- for a click on Sell: nothing is ever sold without that click.
+-- Offered: a stack no bigger than what the runs gave, with a vendor price, not above the
+-- quality the player picked and (unless switched off) not worth more on the auction house.
+-- Never offered: potions, food, arrows. Items the player clicked to keep stay listed, unsold.
+---------------------------------------------------------------------------
+do
+  local QUALITY = { [0] = "Poor (grey)", "Common (white)", "Uncommon (green)", "Rare (blue)", "Epic (purple)" }
+  local SHORT = { [0] = "grey", "white", "green", "blue", "purple" }
+  local W, ROW, MAX_SHOWN, TOP, FOOT = 400, 20, 10, 80, 100
+  local plan, selling
+
+  function track.sellOn() return opt.sell ~= false end
+  function track.sellMax()
+    local q = math.floor(tonumber(opt.sellMax) or 3)
+    return math.max(0, math.min(4, q))
+  end
+  function track.sellQuality(q, short) return (short and SHORT or QUALITY)[q or track.sellMax()] end
+  function track.sellKept()
+    local n = 0
+    for _ in pairs(db.sellKeep or {}) do n = n + 1 end
+    return n
+  end
+
+  function track.gotLoot(id, count)
+    me.unsold = me.unsold or {}
+    me.unsold[id] = (me.unsold[id] or 0) + count
+  end
+  -- The first login with this version: start from the runs of the last twelve hours, so
+  -- what is in the bags from today's farming can be sold straight away.
+  function track.seedUnsold()
+    me.unsold = {}
+    local cut = now() - 12 * 3600
+    for _, r in ipairs(me.runs or {}) do
+      if type(r) == "table" and (r.t0 or 0) >= cut then
+        for id, n in pairs(r.loot or {}) do track.gotLoot(id, n) end
+      end
+    end
+  end
+
+  -- May this item be sold? Returns its vendor price, its link and its quality, or nil.
+  local function verdict(id)
+    local name, link, quality, _, sell, bind = itemInfo(id)
+    if not name then return nil end
+    sell, quality = sell or 0, quality or 1
+    if sell <= 0 or quality > track.sellMax() then return nil end
+    local _, _, _, _, _, classID = safe((C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant, id)
+    if classID == 0 or classID == 6 then return nil end   -- potions, food, arrows: you use those
+    if opt.sellKeepAH ~= false then
+      if (valueOf(id) or 0) > sell then return nil end
+      -- with no price addon nothing is known about the auction house: keep what could be worth posting
+      if not priceSource() and quality >= 2 and bind ~= 1 then return nil end
+    end
+    return sell, link or name, quality
+  end
+
+  -- Walk the bags. Returns the list of what can be sold, or nil when the bags cannot be read.
+  -- It also forgets loot that has left the bags some other way.
+  local function scan()
+    local C = C_Container
+    if not (me and C and C.GetContainerNumSlots and C.GetContainerItemInfo and C.UseContainerItem) then return nil end
+    me.unsold = me.unsold or {}
+    local bagHas, list, stacks, slotsSeen = {}, {}, {}, 0
+    for bag = 0, 5 do
+      local n = tonumber((safe(C.GetContainerNumSlots, bag))) or 0
+      slotsSeen = slotsSeen + n
+      for slot = 1, n do
+        local info = safe(C.GetContainerItemInfo, bag, slot)
+        local id = type(info) == "table" and info.itemID or nil
+        if id and not (issecretvalue and issecretvalue(id)) then
+          local count = tonumber(info.stackCount) or 1
+          bagHas[id] = (bagHas[id] or 0) + count
+          if me.unsold[id] and not info.isLocked and not info.hasNoValue then
+            stacks[id] = stacks[id] or {}
+            stacks[id][#stacks[id] + 1] = { bag, slot, count }
+          end
+        end
+      end
+    end
+    if slotsSeen == 0 then return nil end
+    -- per item: whole stacks only, the biggest first, up to what the runs gave
+    for id, st in pairs(stacks) do
+      local sell, link, quality = verdict(id)
+      if sell then
+        table.sort(st, function(a, b) return a[3] > b[3] end)
+        local left, e = me.unsold[id], nil
+        for _, s in ipairs(st) do
+          if s[3] <= left then
+            left = left - s[3]
+            if not e then
+              e = { id = id, link = link, quality = quality, sell = sell, count = 0, slots = {} }
+              list[#list + 1] = e
+            end
+            e.count = e.count + s[3]
+            e.slots[#e.slots + 1] = s
+          end
+        end
+      end
+    end
+    for id, n in pairs(me.unsold) do
+      local have = bagHas[id] or 0
+      if have <= 0 then me.unsold[id] = nil elseif n > have then me.unsold[id] = have end
+    end
+    table.sort(list, function(a, b)
+      if a.quality ~= b.quality then return a.quality > b.quality end
+      if a.sell * a.count ~= b.sell * b.count then return a.sell * a.count > b.sell * b.count end
+      return a.id < b.id
+    end)
+    return list
+  end
+
+  local function totals()
+    local n, sum = 0, 0
+    for _, e in ipairs(plan or {}) do
+      if not e.keep then n, sum = n + e.count, sum + e.sell * e.count end
+    end
+    return n, sum
+  end
+
+  local refresh
+  local function button(parent, text, x, w, primary, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, 14)
+    b:SetSize(w, 28)
+    fill(b, "BACKGROUND", primary and ACCENT[1] or 0.11, primary and ACCENT[2] or 0.11, primary and ACCENT[3] or 0.13, 1)
+    fill(b, "HIGHLIGHT", 1, 1, 1, primary and 0.18 or 0.07)
+    local fs = b:CreateFontString(nil, "OVERLAY", primary and "GameFontNormalLarge" or "GameFontHighlight")
+    fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+    fs:SetText(primary and ("|cff1a1a1a" .. text .. "|r") or text)
+    b.Label, b.plain = fs, text
+    b:SetScript("OnClick", function() onClick() end)
+    return b
+  end
+
+  local function sellAll()
+    if selling or not plan or not state.merchant then return end
+    if InCombatLockdown and InCombatLockdown() then say("Not while you are in a fight.") return end
+    local C = C_Container
+    local queue = {}
+    for _, e in ipairs(plan) do
+      if not e.keep then
+        for _, s in ipairs(e.slots) do queue[#queue + 1] = { bag = s[1], slot = s[2], count = s[3], id = e.id, sell = e.sell } end
+      end
+    end
+    if #queue == 0 then return end
+    selling = true
+    if ui.sell then ui.sell:Hide() end
+    -- when it is over: count what really left the bags, and say so
+    local function report()
+      local sold, value, kept = 0, 0, 0
+      for _, q in ipairs(queue) do
+        if q.used and not q.sold then
+          local info = safe(C.GetContainerItemInfo, q.bag, q.slot)
+          q.sold = not (type(info) == "table" and info.itemID == q.id and (tonumber(info.stackCount) or 1) == q.count)
+        end
+        if q.sold then
+          sold, value = sold + q.count, value + q.sell * q.count
+          local n = (me.unsold[q.id] or 0) - q.count
+          me.unsold[q.id] = n > 0 and n or nil
+        else
+          kept = kept + q.count
+        end
+      end
+      selling, plan = nil, nil
+      if sold > 0 then
+        say(string.format("Sold %d %s for %s.", sold, sold == 1 and "item" or "items", coins(value)))
+      end
+      if kept > 0 then
+        say(string.format("%d %s not sold%s.", kept, kept == 1 and "item was" or "items were",
+          state.merchant and "" or ": the vendor window closed"))
+      end
+    end
+    -- One at a time, and the next only when the last has left the bags. Selling several in
+    -- one go makes the game answer "That object is busy" (seen on Forever) and drop the rest.
+    local at, sentAt = 1, 0
+    local clock = GetTime or now
+    local function step()
+      local q = queue[at]
+      if not q or not state.merchant then C_Timer.After(0.5, report) return end
+      local info = safe(C.GetContainerItemInfo, q.bag, q.slot)
+      local there = type(info) == "table" and info.itemID == q.id and (tonumber(info.stackCount) or 1) == q.count
+      if not there then
+        -- gone: sold if we asked for it, otherwise moved by the player and left alone
+        q.sold = q.used or nil
+        at = at + 1
+        step()
+        return
+      end
+      if not info.isLocked and (not q.used or (clock() - sentAt) >= 1) then
+        if (q.tries or 0) >= 3 then
+          at = at + 1          -- the game will not take it: leave it and go on
+          step()
+          return
+        end
+        q.tries = (q.tries or 0) + 1
+        if pcall(C.UseContainerItem, q.bag, q.slot) then q.used, sentAt = true, clock() end
+      end
+      C_Timer.After(0.1, step)
+    end
+    step()
+  end
+
+  local function build()
+    if ui.sell then return ui.sell end
+    local f = CreateFrame("Frame", "GoldSplitSellFrame", UIParent)
+    ui.sell = f
+    f:SetSize(W, TITLE_H + TOP + FOOT)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    local s = db.sellWindow
+    if s and s.point then
+      f:SetPoint(s.point, UIParent, s.rel or s.point, s.x or 0, s.y or 0)
+    else
+      f:SetPoint("TOP", UIParent, "TOP", 0, -140)
+    end
+    fill(f, "BACKGROUND", 0.04, 0.04, 0.05, 0.96)
+    local bar = CreateFrame("Frame", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+    bar:SetHeight(TITLE_H)
+    fill(bar, "BACKGROUND", 0, 0, 0, 1)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", function() f:StartMoving() end)
+    bar:SetScript("OnDragStop", function()
+      f:StopMovingOrSizing()
+      local point, _, rel, x, y = f:GetPoint()
+      db.sellWindow = { point = point, rel = rel, x = x, y = y }
+    end)
+    local title = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    title:SetPoint("LEFT", bar, "LEFT", 12, 0)
+    title:SetText("|cffffd100GoldSplit|r  |cff9a9a9asell loot|r")
+    accentLine(bar)
+    local x = barButton(bar, "close")
+    x:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5)
+    x:SetScript("OnClick", function() f:Hide() end)
+    f.Close = x
+
+    local function text(font, r, g, b)
+      local fs = f:CreateFontString(nil, "OVERLAY", font)
+      fs:SetJustifyH("LEFT")
+      if fs.SetWidth then fs:SetWidth(W - 28) end
+      if fs.SetWordWrap then fs:SetWordWrap(true) end
+      if r and fs.SetTextColor then fs:SetTextColor(r, g, b) end
+      return fs
+    end
+    f.Head = text("GameFontNormalLarge")
+    f.Head:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(TITLE_H + 12))
+    f.Sub = text("GameFontHighlightSmall", 0.64, 0.64, 0.64)
+    f.Sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(TITLE_H + 36))
+    f.rows = {}
+    for i = 1, MAX_SHOWN do
+      local row = CreateFrame("Button", nil, f)
+      row:SetSize(W - 28, ROW)
+      row:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(TITLE_H + TOP) - (i - 1) * ROW)
+      local hl = fill(row, "HIGHLIGHT", 1, 0.82, 0, 0.12)
+      if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+      local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      name:SetPoint("LEFT", row, "LEFT", 4, 0)
+      if name.SetWidth then name:SetWidth(W - 28 - 118) end
+      name:SetJustifyH("LEFT")
+      if name.SetWordWrap then name:SetWordWrap(false) end
+      local price = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      price:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+      price:SetJustifyH("RIGHT")
+      row.Name, row.Price = name, price
+      row:SetScript("OnClick", function(self)
+        local e = self.entry
+        if not e or selling then return end
+        e.keep = (not e.keep) or nil
+        db.sellKeep = db.sellKeep or {}
+        db.sellKeep[e.id] = e.keep
+        refresh()
+        if ui.SyncOptions then ui.SyncOptions() end
+      end)
+      f.rows[i] = row
+    end
+    f.More = text("GameFontHighlightSmall", 0.64, 0.64, 0.64)
+    f.More:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 86)
+    f.Note = text("GameFontHighlightSmall", 0.64, 0.64, 0.64)
+    f.Note:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 50)
+    f.Note:SetText("Click an item to keep it, now and next time. Click it again to sell it. More under Selling in /gsplit options.")
+    local half = (W - 38) / 2
+    f.Sell = button(f, "Sell", 14, half, true, sellAll)
+    f.Later = button(f, "Not now", 14 + half + 10, half, false, function() f:Hide() end)
+    f:Hide()
+    return f
+  end
+
+  refresh = function()
+    local f = ui.sell
+    if not f or not plan then return end
+    local n, sum = totals()
+    if n > 0 then
+      f.Head:SetText(string.format("Sell %d %s for %s?", n, n == 1 and "item" or "items", coins(sum)))
+    else
+      f.Head:SetText("Nothing to sell")
+    end
+    f.Sub:SetText("Loot from your dungeon runs, up to " .. track.sellQuality(nil, true) .. " quality."
+      .. (opt.sellKeepAH ~= false and " What the auction house pays more for stays in your bags." or ""))
+    local shown = math.min(#plan, MAX_SHOWN)
+    for i, row in ipairs(f.rows) do
+      local e = plan[i]
+      row.entry = e
+      if e and i <= shown then
+        local many = e.count > 1 and (" x" .. e.count) or ""
+        if e.keep then
+          local plain = tostring(e.link):match("%[(.-)%]") or tostring(e.link)
+          row.Name:SetText("|cff808080" .. plain .. many .. "|r")
+          row.Price:SetText("|cff808080kept|r")
+        else
+          row.Name:SetText(tostring(e.link) .. many)
+          row.Price:SetText(coins(e.sell * e.count))
+        end
+        row.plain = "sell row " .. i
+        row:Show()
+      else
+        row:Hide()
+      end
+    end
+    local more, moreValue = 0, 0
+    for i = shown + 1, #plan do
+      if not plan[i].keep then more, moreValue = more + plan[i].count, moreValue + plan[i].sell * plan[i].count end
+    end
+    f.More:SetText(more > 0 and string.format("and %d more, worth %s", more, coins(moreValue)) or "")
+    f:SetSize(W, TITLE_H + TOP + shown * ROW + FOOT + (more > 0 and 16 or 0))
+    f.Sell.Label:SetText(n > 0 and "|cff1a1a1aSell|r" or "|cff5a5a5aSell|r")
+  end
+
+  -- The vendor window opened (asked = nil), or /gsplit sell was typed (asked = true).
+  function track.sellOffer(asked)
+    if selling or not me then return end
+    if not state.merchant then
+      if asked then say("Open a vendor first, then type /gsplit sell.") end
+      return
+    end
+    local list = scan()
+    if not list then
+      if asked then say("Your bags cannot be read right now.") end
+      return
+    end
+    if not asked and not track.sellOn() then return end
+    local open = 0
+    for _, e in ipairs(list) do
+      e.keep = (db.sellKeep and db.sellKeep[e.id]) or nil
+      if not e.keep then open = open + 1 end
+    end
+    if open == 0 and not (asked and #list > 0) then
+      if asked then say("Nothing from your dungeon runs to sell here.") end
+      return
+    end
+    plan = list
+    build()
+    refresh()
+    ui.sell:Show()
+  end
+  function track.sellClose()
+    if ui.sell then ui.sell:Hide() end
+    if not selling then plan = nil end
   end
 end
 
@@ -5058,6 +5447,8 @@ SlashCmdList["GOLDSPLIT"] = function(input)
     else
       ui.PrintRoutes(arg == "list" and "" or rest)
     end
+  elseif cmd == "sell" then
+    track.sellOffer(true)
   elseif cmd == "routes" or cmd == "route" then
     ui.PrintRoutes(rest)
   elseif cmd == "speedrun" then

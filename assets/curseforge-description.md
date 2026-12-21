@@ -7,7 +7,8 @@ GoldSplit is for players who farm dungeons for gold and want to know what it rea
 *   Your farms ranked by what they actually earned you, after repairs
 *   Routes found on their own from the bosses you kill, with nothing to set up
 *   A warning at 5 instances an hour, and a ping when a slot frees up
-*   Never plays for you: it reads and records, and the one thing it does is reset your instances when you click Reset
+*   Your dungeon loot sold at a vendor in one click, after it asks
+*   Never plays for you: it reads and records. Two things happen on your click and never otherwise: Reset resets your instances, Sell sells your dungeon loot
 
 ## Speedrun your farm
 
@@ -18,6 +19,12 @@ Compare against your best run or your best segments, choose which bosses count, 
 ## Know what a farm pays
 
 The Farms tab lists every place you have farmed, best first: net gold per hour, time spent, runs, deaths and repair bills. Click a farm for its drop rates. No more guessing whether that dungeon is worth it.
+
+## Sell the loot in one click
+
+GoldSplit already knows what you picked up in your runs. Open a vendor and it lists that loot with what it sells for, and asks: Sell, or Not now. Nothing is sold without your click.
+
+You decide what it may sell: items up to grey, white, green, blue or purple, and whether to keep what the auction house pays more for. Potions, food and arrows are never offered, nor anything you did not loot in a tracked run. Click an item in the list to keep it, now and next time. Switch the whole thing off in the Selling tab of the settings.
 
 ## Getting started
 

@@ -97,7 +97,7 @@ check(me().runs[#me().runs] ~= openRun and me().runs[#me().runs].t1 == nil, "a n
 leave()
 
 -- 8. instance limit: warning at 5 an hour, ping when a slot frees
-advance(4000)
+advance(15000)   -- more than four hours: the first visit is a new instance beyond doubt
 CHAT = {}
 IDS = true
 for i = 1, 5 do enter(); advance(30); kill("A", 1, 5); leave(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(6) end

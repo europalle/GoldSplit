@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0
+- **Sell your dungeon loot in one click.** GoldSplit already knows what you picked up in your
+  tracked runs. Open a vendor and it lists that loot with what it sells for, and asks: Sell,
+  or Not now. Nothing is ever sold without your click on Sell. It is on by default and can be
+  switched off in the new Selling tab of the settings, or in the setup.
+- You decide what it may sell: items up to grey, white, green, blue or purple (blue to begin
+  with), and whether to keep what the auction house pays more for (kept to begin with). With
+  no price addon installed, green and better items that can be traded are kept too.
+- Never offered: potions, food and arrows, anything you did not loot in a tracked run, a
+  stack that holds more than your runs gave you, and items with no vendor price.
+- Click an item in the sell window to keep it, now and next time. Click it again to sell it.
+- Loot collected from Lost Item mail counts as dungeon loot here too.
+- `/gsplit sell` opens the offer at a vendor, also when the automatic offer is off.
+- **The instance count is exact again.** Versions 1.2.0 to 1.2.4 read an "instance id" from
+  the mobs in a dungeon. On Forever that number is different for every mob, so every run was
+  flagged and the count stayed marked with "~". GoldSplit no longer reads it. The count now
+  follows the game's own "has been reset" line: a visit after that line is a new instance,
+  and walking back in alone with no reset is the same one. Then the count is exact, the
+  reset line in chat carries it and the warning at 5 an hour is said as you walk in. When
+  something had to be worked out (a reset the game did not confirm, a long break, a group)
+  the count is still shown, with a "~", and stays out of chat.
+- The first-time setup has a fourth question for this. If you already finished the setup it
+  does not open again: the offer simply appears at your next vendor visit.
+
 ## 1.2.4
 - The same addon as 1.2.3, released again under a plain version number. 1.2.3 went out
   as a beta file and was not picked up as an update. Nothing in the addon changed.

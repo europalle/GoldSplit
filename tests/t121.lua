@@ -10,86 +10,86 @@ local function instances()
   return ""
 end
 local function enters() local t = {}; for _, e in ipairs(me().events) do if e[2] == "enter" then t[#t + 1] = e end end; return t end
-local function look() fire("PLAYER_TARGET_CHANGED"); advance(1) end
-IDS = true
+local function reset() HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3) end
+local function run() enter(); kill("A", 1); advance(5); leave() end
 
--- 1. the id is read from the first mob seen, and the count is exact from then on
-INSIDE = true; fire("PLAYER_ENTERING_WORLD"); advance(3)
-check(instances():find("^~1/5"), "before any mob is seen the count is marked as worked out", instances())
-look()
+-- 1. the first visit in hours is a new instance, and that is sure
+enter()
 local e = enters()
-check(e[#e][7] == "100" and me().runs[#me().runs].uid == "100", "the instance id is read from a creature's GUID", tostring(e[#e][7]))
-check(instances():find("^1/5"), "and the count is exact", instances())
+check(e[#e][5] == nil and e[#e][7] == "sure" and instances():find("^1/5"), "the first visit: 1/5, exact", instances())
+
+-- 2. Seen in the game (21 Dec 2026): inside one Zul'Farrak visit every looted mob had
+-- another id in its GUID. Versions 1.2.0 to 1.2.4 took that id for the instance and flagged
+-- every run. GUIDs are no longer read: whatever they say, nothing changes.
+local n = 0
+UnitGUID = function() n = n + 1; return "Creature-0-" .. (27000 + n) .. "-349-" .. (3182379 + n * 7717) .. "-7271-036CC0B8C7" end
+GetNumLootItems = function() return 2 end
+GetLootSourceInfo = function() n = n + 1; return "Creature-0-" .. (33000 + n) .. "-349-" .. (895825 + n * 991) .. "-7272-3BFF17B874", 1 end
+for i = 1, 8 do fire("PLAYER_TARGET_CHANGED"); fire("UPDATE_MOUSEOVER_UNIT"); fire("LOOT_OPENED"); advance(1) end
+local r = me().runs[#me().runs]
+check(r.uid == nil and r.uidBad == nil and r.uidLooks == nil, "mobs with different ids in their GUIDs: nothing is read from them")
+check(instances():find("^1/5") and e[#e][7] == "sure", "and the count stays exact", instances())
 kill("A", 1); advance(5); leave()
 
--- 2. walking back in without a reset: same id, same instance
+-- 3. walking back in alone, soon, with no reset: the same instance, sure
 enter(); advance(5); leave()
 e = enters()
-check(e[#e][5] == "same" and instances():find("^1/5"), "same id: the same instance, not counted again", instances())
+check(e[#e][5] == "same" and e[#e][7] == "sure" and instances():find("^1/5"), "back in without a reset: the same instance, still 1/5, exact", instances())
 
--- 3. GoldSplit believes a reset happened that did not: the id still says same instance
-HOOKS.ResetInstances(); advance(4)          -- no answer from the game, taken for a silent reset
-local resets = 0; for _, x in ipairs(me().events) do if x[2] == "reset" then resets = resets + 1 end end
-check(resets == 1, "a reset is on the books that the game never carried out", resets)
-enter(); advance(5)
+-- 4. a reset the game confirmed: the line carries the count, and the next visit is a sure new one
+CHAT = {}
+reset()
+check(chatHas("Maraudon reset%. Instances this hour: 1 of 5%."), "exact count: the reset line says it", CHAT[#CHAT])
+run()
 e = enters()
-check(e[#e][5] == "same" and me().runs[#me().runs].same == true and instances():find("^1/5"), "the id overrules it: still the same instance, still 1", instances())
-leave()
+check(e[#e][5] == nil and e[#e][7] == "sure" and instances():find("^2/5"), "after a reset message: a new instance, 2/5, exact", instances())
 
--- 4. a new instance nobody told GoldSplit about (reset by someone else): new id, counted
-ZUID = ZUID + 1
-enter(); advance(5)
-e = enters()
-check(e[#e][5] == nil and e[#e][7] == "101" and instances():find("^2/5"), "a new id is a new instance even with no reset seen", instances())
+-- 5. the limit is said at the door, once, when the count is exact
+for i = 3, 4 do reset(); run() end
+reset()
+CHAT = {}
+enter()
+check(chatHas("Instance 5 of 5 this hour"), "the fifth instance is said as you walk in", CHAT[#CHAT])
+local said = 0; advance(5); for _, l in ipairs(CHAT) do if l:find("Instance 5 of 5") then said = said + 1 end end
+check(said == 1 and instances():find("^5/5"), "once, and the window says 5/5", instances())
 kill("A", 1); advance(5); leave()
 
--- 5. the reset line carries the count only when it is exact
-CHAT = {}
-HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3)
-check(chatHas("Maraudon reset%. Instances this hour: 2 of 5%."), "exact count: the reset line says it", CHAT[#CHAT])
-
--- 6. the limit: said when the fifth id is read, once
-for i = 3, 4 do enter(); kill("A", 1); advance(5); leave(); HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3) end
-CHAT = {}
-INSIDE = true; fire("PLAYER_ENTERING_WORLD"); advance(3)
-check(not chatHas("Instance 5 of 5"), "the fifth entry: nothing said before its id is known", CHAT[#CHAT])
-look()
-check(chatHas("Instance 5 of 5 this hour"), "said once the id confirms a fifth instance", CHAT[#CHAT])
-local said = 0; look(); look(); for _, l in ipairs(CHAT) do if l:find("Instance 5 of 5") then said = said + 1 end end
-check(said == 1, "and only once", said)
-check(instances():find("^5/5"), "window: 5/5, exact", instances())
-leave()
-
--- 7. GUIDs that must teach nothing
+-- 6. a reset the game never confirmed: counted, but not sure
 advance(7300)                                -- everything above ages out
-HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3)
-local realGUID = UnitGUID
-INSIDE = true; fire("PLAYER_ENTERING_WORLD"); advance(3)
-UnitGUID = function() return "Creature-0-1-1-555-5411-000" end; look()      -- a mob from another map (outside the door)
-check(me().runs[#me().runs].uid == nil, "a mob from another map is ignored")
-UnitGUID = function() return "Player-4477-00ABCDEF" end; look()
-UnitGUID = function() return "Pet-0-1-349-777-1234-000" end; look()
-UnitGUID = function() return nil end; look()
-UnitGUID = function() return 12345 end; look()
-SECRETV = setmetatable({}, { __index = function() error("secret") end, __tostring = function() error("secret") end })
-issecretvalue = function(v) return rawequal(v, SECRETV) end
-UnitGUID = function() return SECRETV end; look()
-UnitGUID = function() error("blocked") end; look()
-check(me().runs[#me().runs].uid == nil and instances():find("^~1/5"), "players, pets, nothing, numbers, secret values and errors teach nothing", instances())
-check(GoldSplitDB.lastError == nil, "and cause no error", GoldSplitDB.lastError and GoldSplitDB.lastError.err)
--- the corpse you loot tells it too
-GetNumLootItems = function() return 2 end
-GetLootSourceInfo = function(slot) return "Creature-0-1-349-" .. ZUID .. "-7273-0000AA", 1 end
-fire("LOOT_OPENED"); advance(1)
-check(me().runs[#me().runs].uid == tostring(ZUID) and instances():find("^1/5"), "the id is read from a looted corpse as well", instances())
-UnitGUID = realGUID
-
--- 8. two different ids inside one instance: the id is not trusted, the count is worked out again
-local z = ZUID; ZUID = ZUID + 50; look(); ZUID = z
-check(me().runs[#me().runs].uid == nil and me().runs[#me().runs].uidBad == true and instances():find("^~1/5"), "two ids in one instance: back to the worked-out count, marked", instances())
-leave()
+enter(); advance(5); leave()                 -- a gap of two hours with no reset seen: worked out
+e = enters()
+check(e[#e][5] == nil and e[#e][7] == nil and instances():find("^~1/5"), "two hours later with no reset seen: a new instance, marked as worked out", instances())
+advance(7300)
+reset(); run()
+check(instances():find("^1/5"), "a reset message makes it exact again", instances())
+HOOKS.ResetInstances(); advance(4)           -- no answer from the game: taken for a silent reset
+local resets, silent = 0, 0
+for _, x in ipairs(me().events) do if x[2] == "reset" then resets = resets + 1; if x[4] ~= "msg" then silent = silent + 1 end end end
+check(silent == 1 and resets >= 2, "the silent reset is on the books, and not as a message", silent)
+enter()
+e = enters()
+check(e[#e][5] == nil and e[#e][7] == nil and instances():find("^~2/5"), "the visit after a silent reset: counted as new, marked as worked out", instances())
+kill("A", 1); advance(5); leave()
 CHAT = {}
-HOOKS.ResetInstances(); fire("CHAT_MSG_SYSTEM", "Maraudon has been reset."); advance(3)
+reset()
 check(chatHas("Maraudon reset%.$") and not chatHas("Instances this hour"), "not exact: the reset line gives no count", CHAT[#CHAT])
+
+-- 7. in a group someone else can reset: walking back in is not sure
+advance(7300)
+reset(); run()
+check(instances():find("^1/5"), "alone again and exact", instances())
+IsInGroup = function() return true end
+enter(); advance(5); leave()
+e = enters()
+check(e[#e][5] == "same" and e[#e][7] == nil and instances():find("^~1/5"), "in a group, back in without a reset: taken for the same instance, marked as worked out", instances())
+IsInGroup = nil
+
+-- 8. an id left by an older version is not taken for "sure"
+advance(7300)
+reset(); enter()
+e = enters()
+e[#e][7] = "3182379"
+advance(2)
+check(instances():find("^~1/5"), "an entry carrying an old instance id counts as worked out", instances())
 check(GoldSplitDB.lastError == nil, "no internal error", GoldSplitDB.lastError and GoldSplitDB.lastError.err)
-done("1.2.0 instances told apart by their id")
+done("1.3.0 instances counted from resets, not from ids")

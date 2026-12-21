@@ -31,7 +31,7 @@ for i = 3, 4 do reset(); run() end
 check(not chatHas("of 5 this hour"), "no warning below the limit")
 reset(); CHAT = {}
 enter()
-check(not chatHas("Instance 5 of 5 this hour"), "a count worked out without instance ids is kept out of chat", CHAT[#CHAT])
+check(chatHas("Instance 5 of 5 this hour"), "every instance followed a reset message, so the count is exact and the fifth is said at the door", CHAT[#CHAT])
 advance(60); kill("A", 1); leave()
 CHAT = {}
 enter(); advance(5); leave(); enter(); advance(5); leave()

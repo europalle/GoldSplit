@@ -8,7 +8,7 @@ local known = { GetTime=1, InCombatLockdown=1, C_SpecializationInfo=1, GetTalent
   ResetInstances=1, IsMouseButtonDown=1, C_PlayerInteractionManager=1, GetInboxNumItems=1, GetInboxHeaderInfo=1, GetInboxItem=1, GetInboxText=1, GetInboxItemLink=1, GameFontHighlight=1, CR_HIT_MELEE=1, CR_HIT_RANGED=1, Constants=1, GetRangedHaste=1,
   GetRangedHitModifier=1, GoldSplitDB=1, SOUNDKIT=1, Auctionator=1, GetCombatRatingBonus=1, GetItemInfo=1, GetItemCount=1, GetItemCooldown=1, GetItemIcon=1,
   GetNumSkillLines=1, GetSkillLineInfo=1, GetContainerNumSlots=1, GetContainerItemInfo=1, GetNumTradeSkills=1, GetTradeSkillInfo=1,
-  GetTradeSkillLine=1, GetTradeSkillItemLink=1, GetTradeSkillNumReagents=1, GetTradeSkillReagentInfo=1, GetTradeSkillReagentItemLink=1 }
+  IsInGroup=1, GetTradeSkillLine=1, GetTradeSkillItemLink=1, GetTradeSkillNumReagents=1, GetTradeSkillReagentInfo=1, GetTradeSkillReagentItemLink=1 }
 local chunk = assert(loadfile("../GoldSplit.lua"))
 setfenv(chunk, setmetatable({}, { __index = function(_, k) local v = _G[k]; if v == nil and not known[k] then MISSING[k] = true end return v end,
   __newindex = function(_, k, v) WRITES[tostring(k)] = true; rawset(_G, k, v) end }))
@@ -58,7 +58,7 @@ local tabs = {}
 for _, fr in ipairs(FRAMES) do if fr.Under then tabs[#tabs + 1] = fr end end
 local names = {}
 for _, t in ipairs(tabs) do names[#names + 1] = strip(t.Label.text) end
-check(table.concat(names, ",") == "Windows,Speedrun,Tracking,Farms,Help", "five tabs", table.concat(names, ","))
+check(table.concat(names, ",") == "Windows,Speedrun,Tracking,Farms,Selling,Help", "six tabs", table.concat(names, ","))
 check(GoldSplitDB.lastError == nil, "every tab built", GoldSplitDB.lastError and GoldSplitDB.lastError.err)
 
 -- Farms tab
